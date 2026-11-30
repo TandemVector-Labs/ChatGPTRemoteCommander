@@ -70,7 +70,7 @@ def ensure_parents(prefix: Path):
             ordinary(directory, directory=True)
 
 
-def read_payload(folder: Path, *, include_bytes=False):
+def read_payload(folder: Path, *, include_bytes=False, include_identity=False):
     # Bind the source directory and each member to a live file descriptor.
     # Path.lstat followed by Path.read_bytes is vulnerable to leaf replacement
     # between authorization and read; no pathname is reopened after validation.
@@ -78,6 +78,7 @@ def read_payload(folder: Path, *, include_bytes=False):
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
     folder_fd = os.open(folder, flags)
     raw = {}
+    identities = {}
     try:
         current = os.fstat(folder_fd)
         if (current.st_dev, current.st_ino) != (baseline.st_dev, baseline.st_ino):
@@ -115,6 +116,8 @@ def read_payload(folder: Path, *, include_bytes=False):
                         != (member.st_mtime_ns, member.st_ctime_ns)):
                     refuse("MEMBER_CHANGED")
                 raw[name] = bytes(data)
+                identities[name] = (after.st_dev, after.st_ino, after.st_size,
+                                    after.st_mtime_ns, after.st_ctime_ns)
             finally:
                 os.close(member_fd)
     finally:
@@ -151,6 +154,8 @@ def read_payload(folder: Path, *, include_bytes=False):
         refuse("CHECKSUM_INVENTORY")
     # Carry verified bytes forward to installation: never re-open untrusted
     # source pathnames after descriptor-based manifest and hash validation.
+    if include_identity:
+        return doc, (current.st_dev, current.st_ino), identities
     return (doc, raw) if include_bytes else doc
 
 
@@ -158,23 +163,24 @@ def remove_owned(folder: Path):
     # An approved QA slot may be removed only from the same pinned inode that
     # was inspected. Deleting folder/file by pathname after validation can
     # follow an attacker-swapped parent symlink into another directory.
-    read_payload(folder)
+    _, verified_root, members = read_payload(folder, include_identity=True)
     initial = ordinary(folder, directory=True)
     fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         live = os.fstat(fd)
-        if (live.st_dev, live.st_ino) != (initial.st_dev, initial.st_ino):
+        if ((live.st_dev, live.st_ino) != (initial.st_dev, initial.st_ino)
+                or (live.st_dev, live.st_ino) != verified_root):
             refuse("REMOVAL_ROOT_CHANGED")
         if set(os.listdir(fd)) != FILES:
             refuse("REMOVAL_MEMBER_CHANGED")
-        members = {}
         for name in sorted(FILES):
             entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if (entry.st_uid != os.getuid() or not stat.S_ISREG(entry.st_mode)
                     or entry.st_nlink != 1 or entry.st_mode & 0o022):
                 refuse("REMOVAL_MEMBER_CHANGED")
-            members[name] = (entry.st_dev, entry.st_ino, entry.st_size,
-                             entry.st_mtime_ns, entry.st_ctime_ns)
+            if (entry.st_dev, entry.st_ino, entry.st_size,
+                    entry.st_mtime_ns, entry.st_ctime_ns) != members[name]:
+                refuse("REMOVAL_MEMBER_CHANGED")
         for name, expected in members.items():
             entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
             if (entry.st_dev, entry.st_ino, entry.st_size,

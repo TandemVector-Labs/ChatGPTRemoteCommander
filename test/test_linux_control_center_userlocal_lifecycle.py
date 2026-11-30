@@ -159,6 +159,35 @@ except (OSError, ValueError, KeyError, UnicodeError) as error:
         self.assertTrue((held / "MANIFEST.json").is_file())
         self.assertEqual(len(list(held.iterdir())), len(FILES))
 
+    def test_uninstall_rejects_ordinary_directory_swap_after_validation(self):
+        self.assert_ok("--install")
+        active = self.scope / "current"
+        held = self.scope / "held-verified"
+        replacement = self.scope / "unverified-replacement"
+        replacement.mkdir(mode=0o700)
+        for name in FILES:
+            (replacement / name).write_bytes(b"unverified fixture")
+        spec = importlib.util.spec_from_file_location(
+            "qa_removal_identity", ROOT / "tools/manage-linux-control-center-qa.py"
+        )
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        original = manager.read_payload
+
+        def swap_after_read(folder, **kwargs):
+            result = original(folder, **kwargs)
+            if folder == active:
+                active.rename(held)
+                replacement.rename(active)
+            return result
+
+        with patch.object(manager, "read_payload", side_effect=swap_after_read):
+            with self.assertRaisesRegex(ValueError, "REMOVAL_ROOT_CHANGED"):
+                manager.remove_owned(active)
+        self.assertEqual(set(p.name for p in active.iterdir()), set(FILES))
+        self.assertTrue(all(p.read_bytes() == b"unverified fixture" for p in active.iterdir()))
+        self.assertEqual(set(p.name for p in held.iterdir()), set(FILES))
+
     def test_verified_source_is_not_reopened_after_swap_during_qa_install(self):
         # The source payload has been bound to validated directory/member FDs.
         # Reopening its pathname after that validation can read a symlink
