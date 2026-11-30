@@ -47,3 +47,28 @@ test('native KDE X11 owner list observes exact window safely and excludes cross-
  assert.equal(r.status,0,r.error?.message||r.stderr||r.stdout);
  assert.match(r.stdout,/SCOPED_NO_FOCUS_OR_INPUT_PASS/);
 });
+
+test('KDE native stop and receipt paths use OS owner, not forged HOME or XDG_STATE_HOME', {
+ skip:process.platform!=='linux'
+},()=>{
+ const py=[
+  "import importlib.util,os,pwd,sys",
+  "from pathlib import Path",
+  "p=Path(sys.argv[1]).resolve(strict=True)",
+  "sys.path.insert(0,str(p.parent))",
+  "os.environ['HOME']='/tmp/forged-gui-home'",
+  "os.environ['XDG_STATE_HOME']='/tmp/untrusted-gui-state'",
+  "spec=importlib.util.spec_from_file_location('rc_kde_native_state',p)",
+  "mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)",
+  "expected=Path(pwd.getpwuid(os.getuid()).pw_dir)/'.local/state/chatgpt-remote-commander'",
+  "assert mod.native_owner_state_directory()==expected",
+  "runtime=mod.Runtime(None,Exception,lambda:False)",
+  "assert runtime.state==expected",
+  "print('KDE_NATIVE_OWNER_STATE_PINNED_PASS')"
+ ].join('\n');
+ const result=spawnSync('/usr/bin/python3',['-I','-B','-c',py,source],{
+  encoding:'utf8',timeout:5000
+ });
+ assert.equal(result.status,0,result.stderr||result.error?.message);
+ assert.match(result.stdout,/KDE_NATIVE_OWNER_STATE_PINNED_PASS/);
+});

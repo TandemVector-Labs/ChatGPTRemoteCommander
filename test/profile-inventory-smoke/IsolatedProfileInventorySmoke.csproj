@@ -8,5 +8,6 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="../../desktop/RemoteCommanderDashboard/IsolatedProfileInventory.cs" Link="IsolatedProfileInventory.cs" />
+    <Compile Include="../../desktop/RemoteCommanderDashboard/DashboardRoutingFiles.cs" Link="DashboardRoutingFiles.cs" />
   </ItemGroup>
 </Project>

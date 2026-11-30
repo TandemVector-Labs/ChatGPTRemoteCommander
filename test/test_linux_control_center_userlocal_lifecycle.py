@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import pwd
 import importlib.util
 from unittest.mock import patch
 from pathlib import Path
@@ -21,6 +22,8 @@ FILES = {"control_center.py", "dashboard_ui.py", "notion_panel.py", "products.js
 
 class UserLocalLifecycleTests(unittest.TestCase):
     def setUp(self):
+        # Synthetic private package fixtures must not inherit a permissive host umask.
+        self.addCleanup(os.umask, os.umask(0o077))
         self.temp = tempfile.TemporaryDirectory(prefix="rc-gtk-userlocal-")
         self.addCleanup(self.temp.cleanup)
         self.base = Path(self.temp.name)
@@ -38,7 +41,28 @@ class UserLocalLifecycleTests(unittest.TestCase):
         self.env = {**os.environ, "HOME": str(self.home)}
 
     def run_manager(self, flag, *, source=None, ack=True):
-        args = [sys.executable, str((source or self.source) / "manage-userlocal.py"), flag]
+        # Run the real lifecycle entrypoint but inject only a test-owned
+        # temporary root in-process; the production CLI accepts no path
+        # override and derives its home strictly from OS owner identity.
+        runner = '''
+import importlib.util
+import os
+import sys
+from pathlib import Path
+sys.dont_write_bytecode = True
+p = sys.argv[1]
+spec = importlib.util.spec_from_file_location("qa_fixture_manager", p)
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+sys.argv = [p, *sys.argv[2:]]
+root = Path(os.environ["HOME"]) / ".local/share/RemoteCommander-ControlCenter-QA-Only"
+try:
+    sys.exit(m.main(qa_fixture_prefix=root))
+except (OSError, ValueError, KeyError, UnicodeError) as error:
+    print("QA_MANAGEMENT_REJECTED", str(error), file=sys.stderr)
+    sys.exit(2)
+'''
+        args = [sys.executable, "-c", runner, str((source or self.source) / "manage-userlocal.py"), flag]
         if ack:
             args.append("--ack-qa-only")
         return subprocess.run(args, env=self.env, capture_output=True, text=True, timeout=8)
@@ -101,6 +125,84 @@ class UserLocalLifecycleTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertEqual(p.read_text(), "user data must remain")
         self.assertTrue(c.exists())
+
+    def test_uninstall_rejects_parent_symlink_swap_before_member_deletion(self):
+        self.assert_ok("--install")
+        active = self.scope / "current"
+        held = self.scope / "held-valid-qa"
+        outside = self.base / "external-user-files"
+        outside.mkdir(mode=0o700)
+        sentinel = outside / "README.txt"
+        sentinel.write_text("must remain intact")
+        spec = importlib.util.spec_from_file_location(
+            "qa_removal_fd_guard", ROOT / "tools/manage-linux-control-center-qa.py"
+        )
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        base_open = manager.os.open
+        openings = 0
+
+        def swap_after_manifest_verification(name, flags, *args, **kwargs):
+            nonlocal openings
+            if name == active:
+                openings += 1
+                if openings == 2:
+                    active.rename(held)
+                    active.symlink_to(outside, target_is_directory=True)
+            return base_open(name, flags, *args, **kwargs)
+
+        with patch.object(manager.os, "open", side_effect=swap_after_manifest_verification):
+            with self.assertRaises(OSError):
+                manager.remove_owned(active)
+        self.assertEqual(openings, 2)
+        self.assertEqual(sentinel.read_text(), "must remain intact")
+        self.assertTrue((held / "MANIFEST.json").is_file())
+        self.assertEqual(len(list(held.iterdir())), len(FILES))
+
+    def test_verified_source_is_not_reopened_after_swap_during_qa_install(self):
+        # The source payload has been bound to validated directory/member FDs.
+        # Reopening its pathname after that validation can read a symlink
+        # outside the approved bundle, even if a later checksum check fails.
+        spec = importlib.util.spec_from_file_location(
+            "qa_install_source_pinning", ROOT / "tools/manage-linux-control-center-qa.py"
+        )
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        manager.ensure_parents(self.scope)
+        secret = self.base / "outside-private-notes"
+        secret.write_bytes(b"must-not-be-read-as-install-payload")
+        read_original = (self.source / "README.txt").read_bytes()
+        original_reader = manager.read_payload
+        swapped = []
+
+        def swap_after_verified_read(folder, *args, **kwargs):
+            result = original_reader(folder, *args, **kwargs)
+            if Path(folder) == self.source and not swapped:
+                (self.source / "README.txt").rename(self.source / "README.saved")
+                (self.source / "README.txt").symlink_to(secret)
+                swapped.append(True)
+            return result
+
+        with patch.object(manager, "read_payload", side_effect=swap_after_verified_read):
+            manager.install(self.source, self.scope)
+        self.assertTrue(swapped)
+        self.assertEqual((self.scope / "current/README.txt").read_bytes(), read_original)
+        self.assertEqual(secret.read_bytes(), b"must-not-be-read-as-install-payload")
+        self.assertTrue((self.source / "README.txt").is_symlink())
+
+    def test_native_home_identity_refuses_untrusted_home_override(self):
+        spec = importlib.util.spec_from_file_location(
+            "rc012_native_home_guard", ROOT / "tools/manage-linux-control-center-qa.py"
+        )
+        manager = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(manager)
+        real = pwd.getpwuid(os.getuid()).pw_dir
+        with patch.dict(os.environ, {"HOME": str(self.home)}):
+            with self.assertRaises(ValueError):
+                manager.home_root()
+        with patch.dict(os.environ, {"HOME": real}):
+            expected = Path(real) / ".local/share/RemoteCommander-ControlCenter-QA-Only"
+            self.assertEqual(manager.home_root(), expected)
 
     def test_home_missing_or_symlink_is_rejected_before_any_write(self):
         no_home = dict(self.env)
@@ -230,6 +332,63 @@ class UserLocalLifecycleTests(unittest.TestCase):
         self.assertEqual(r.returncode, 2)
         self.assertFalse((self.base / "no-such-file").exists())
         self.assertTrue((self.scope / "current").is_dir())
+
+
+class FdBoundReadSecurityTests(unittest.TestCase):
+    def test_descriptor_read_refuses_symlink_swap_without_touching_target(self):
+        with tempfile.TemporaryDirectory(prefix="rc-gtk-fd-swap-") as temp:
+            root = Path(temp)
+            payload = root / "payload"
+            payload.mkdir(mode=0o700)
+            members = {}
+            for name in FILES - {"MANIFEST.json", "SHA256SUMS.txt"}:
+                members[name] = ("synthetic fixture " + name).encode()
+            manifest = {
+                "schema": 1, "product": "remote-commander-linux-control-center-qa-preview",
+                "installationPerformed": False, "nativeGuiAccepted": False,
+                "sourceCommit": "a" * 40,
+                "files": {name: hashlib.sha256(data).hexdigest()
+                          for name, data in members.items()},
+            }
+            members["MANIFEST.json"] = (json.dumps(manifest) + "\n").encode()
+            members["SHA256SUMS.txt"] = "".join(
+                hashlib.sha256(members[name]).hexdigest() + "  " + name + "\n"
+                for name in sorted(FILES - {"SHA256SUMS.txt"})
+            ).encode()
+            for name, data in members.items():
+                (payload / name).write_bytes(data)
+                (payload / name).chmod(0o600)
+            secret = root / "owner-private-secret"
+            secret.write_bytes(b"not part of the package")
+            spec = importlib.util.spec_from_file_location(
+                "rc012_qa_fd_manager", ROOT / "tools/manage-linux-control-center-qa.py"
+            )
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.read_payload(payload)["sourceCommit"], "a" * 40)
+            original_open = module.os.open
+            swapped = []
+
+            def change_member(name, flags, *args, **kwargs):
+                if name == "README.txt" and not swapped:
+                    (payload / name).unlink()
+                    (payload / name).symlink_to(secret)
+                    swapped.append(True)
+                return original_open(name, flags, *args, **kwargs)
+
+            with patch.object(module.os, "open", side_effect=change_member):
+                with self.assertRaises(OSError):
+                    module.read_payload(payload)
+            self.assertTrue(swapped)
+            self.assertEqual(secret.read_bytes(), b"not part of the package")
+            self.assertTrue((payload / "README.txt").is_symlink())
+            # A named pipe in place of a required regular member must fail
+            # without waiting for a writer or accessing other content.
+            (payload / "README.txt").unlink()
+            os.mkfifo(payload / "README.txt", 0o600)
+            with self.assertRaisesRegex(ValueError, "OWNER_OR_FILE_KIND"):
+                module.read_payload(payload)
+            self.assertEqual(secret.read_bytes(), b"not part of the package")
 
 
 if __name__ == "__main__":

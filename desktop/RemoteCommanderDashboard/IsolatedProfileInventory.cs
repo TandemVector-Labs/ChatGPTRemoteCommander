@@ -17,10 +17,20 @@ internal static class IsolatedProfileInventory
     internal static IReadOnlyList<IsolatedProfileRecord> Discover(string stateRoot)
     {
         var results = new List<IsolatedProfileRecord>();
-        var root = Path.Combine(stateRoot, "instances");
-        if (!Directory.Exists(root)) return results;
         try
         {
+            if (string.IsNullOrWhiteSpace(stateRoot) ||
+                !Path.IsPathFullyQualified(stateRoot)) return results;
+            var root = Path.Combine(stateRoot, "instances");
+            // A symlinked instances ancestor redirects a read-only inventory
+            // outside the owner's installed Core, even if each profile leaf
+            // is an ordinary directory. Refuse both roots before enumeration.
+            var state = new DirectoryInfo(stateRoot);
+            var instances = new DirectoryInfo(root);
+            if (!state.Exists || !instances.Exists ||
+                state.Attributes.HasFlag(FileAttributes.ReparsePoint) ||
+                instances.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                return results;
             foreach (var dir in Directory.EnumerateDirectories(root))
             {
                 try

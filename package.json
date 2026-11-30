@@ -66,6 +66,8 @@
     "!**/*.test.js",
     "!**/test_*.py",
     "!desktop/tests-ui-r34/**",
+    "!desktop/**/bin/**",
+    "!desktop/**/obj/**",
     "!tools/browser-hybrid/test.mjs",
     "!tools/v1-01/test-installed-ingress-10.py",
     "!**/test_*.sh",

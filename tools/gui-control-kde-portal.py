@@ -25,8 +25,9 @@ PORTAL = "org.freedesktop.portal.Desktop"
 OBJECT = "/org/freedesktop/portal/desktop"
 REMOTE = "org.freedesktop.portal.RemoteDesktop"
 SCREEN = "org.freedesktop.portal.ScreenCast"
-STATE = Path.home() / ".local/state/chatgpt-remote-commander/gui-pending-native-input-v1.json"
-STOP = Path.home() / ".local/state/chatgpt-remote-commander/GUI_STOP"
+from kde_portal_runtime import native_owner_state_directory
+STATE = native_owner_state_directory() / "gui-pending-native-input-v1.json"
+STOP = native_owner_state_directory() / "GUI_STOP"
 
 class PortalError(Exception):
     pass

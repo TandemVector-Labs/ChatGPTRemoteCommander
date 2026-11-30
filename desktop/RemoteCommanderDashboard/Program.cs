@@ -24,6 +24,14 @@ internal sealed record ProfileRow(
 
 internal sealed class DashboardForm : Form
 {
+    // Match the Core's supported fixed machine executable locations. A
+    // resolved special-folder value is checked for compatibility, never
+    // used to construct a process executable. Nonstandard paths fail closed.
+    private const string TrustedWindowsRoot = @"C:\Windows";
+    private const string TrustedProgramFiles = @"C:\Program Files";
+    private const string TrustedPowerShell = @"C:\Program Files\PowerShell\7\pwsh.exe";
+    private const string TrustedExplorer = @"C:\Windows\explorer.exe";
+
     private readonly string stateRoot =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "ChatGPTRemoteCommander");
@@ -257,10 +265,8 @@ internal sealed class DashboardForm : Form
         var file = Path.Combine(stateRoot, "profile-display-names.json");
         try
         {
-            if (!File.Exists(file) ||
-                (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 ||
-                new FileInfo(file).Length > 32768) return labels;
-            using var doc = JsonDocument.Parse(File.ReadAllText(file));
+            using var doc = DashboardRoutingFiles.ReadJson(stateRoot, file, 32768);
+            if (doc is null) return labels;
             var root = doc.RootElement;
             if (!root.TryGetProperty("schema", out var schema) || schema.GetInt32() != 1 ||
                 !root.TryGetProperty("profiles", out var profiles) ||
@@ -283,9 +289,9 @@ internal sealed class DashboardForm : Form
 
     private List<ProfileRow> LoadProfiles()
     {
-        var routing = Path.Combine(stateRoot, "routing");
+        var routing = DashboardRoutingFiles.VerifiedRoutingDirectory(stateRoot);
         var result = new List<ProfileRow>();
-        if (Directory.Exists(routing))
+        if (routing is not null)
         foreach (var runtimePath in Directory.EnumerateFiles(routing, "*.runtime.json")
                      .OrderBy(x => x, StringComparer.OrdinalIgnoreCase))
         {
@@ -298,16 +304,15 @@ internal sealed class DashboardForm : Form
                     continue;
 
                 var statePath = Path.Combine(routing, name + ".json");
-                if (!File.Exists(statePath))
-                    continue;
-
-                using var doc = JsonDocument.Parse(File.ReadAllText(statePath));
+                using var doc = DashboardRoutingFiles.ReadJson(routing, statePath);
+                if (doc is null) continue;
                 var root = doc.RootElement;
                 if (!root.TryGetProperty("profile", out var profile) ||
                     !string.Equals(profile.GetString(), name, StringComparison.Ordinal))
                     continue;
 
-                using var runtime = JsonDocument.Parse(File.ReadAllText(runtimePath));
+                using var runtime = DashboardRoutingFiles.ReadJson(routing, runtimePath);
+                if (runtime is null) continue;
                 var rr = runtime.RootElement;
                 if (!rr.TryGetProperty("stateFile", out var stateFile) ||
                     !string.Equals(Path.GetFullPath(stateFile.GetString() ?? ""),
@@ -528,14 +533,13 @@ internal sealed class DashboardForm : Form
         }
 
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        if (!Path.IsPathFullyQualified(programFiles))
+        if (!string.Equals(programFiles, TrustedProgramFiles, StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, "Windows Program Files could not be resolved.", "Remote Commander",
+            MessageBox.Show(this, "The supported Windows Program Files location could not be verified.", "Remote Commander",
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        var pwsh = Path.Combine(programFiles, "PowerShell", "7", "pwsh.exe");
-        var start = new ProcessStartInfo(pwsh) { UseShellExecute = false };
+        var start = new ProcessStartInfo(TrustedPowerShell) { UseShellExecute = false };
         start.ArgumentList.Add("-NoLogo");
         start.ArgumentList.Add("-NoProfile");
         // Preserve the OS's normal script execution policy; do not force a
@@ -554,12 +558,9 @@ internal sealed class DashboardForm : Form
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
-        var candidates = new[]
-        {
-            Path.Combine(local, "Programs", "Remote Commander Browser", "current", "chatgpt-cef-v2.exe"),
-            Path.Combine(local, "Programs", "Remote Commander Browser", "current", "RemoteCommanderBrowser.exe")
-        };
-        var target = candidates.FirstOrDefault(File.Exists);
+        // The product's "current" junction is valid only when its final
+        // target remains under the browser installation root.
+        var target = BrowserExecutableGate.Select(local);
         if (target is null)
         {
             MessageBox.Show(this, "Remote Commander Browser is not installed yet.", "Remote Commander",
@@ -573,9 +574,10 @@ internal sealed class DashboardForm : Form
     {
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-        if (!Path.IsPathFullyQualified(local) || !Path.IsPathFullyQualified(windows))
+        if (!Path.IsPathFullyQualified(local) ||
+            !string.Equals(windows, TrustedWindowsRoot, StringComparison.OrdinalIgnoreCase))
         {
-            MessageBox.Show(this, "The Windows or local application directory could not be resolved.",
+            MessageBox.Show(this, "The supported Windows or local application directory could not be verified.",
                 "Remote Commander", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
@@ -585,7 +587,7 @@ internal sealed class DashboardForm : Form
         try
         {
             Directory.CreateDirectory(directory);
-            var start = new ProcessStartInfo(Path.Combine(windows, "explorer.exe")) { UseShellExecute = false };
+            var start = new ProcessStartInfo(TrustedExplorer) { UseShellExecute = false };
             start.ArgumentList.Add(directory);
             StartDashboardProcess(start, "Windows Explorer");
         }

@@ -5,6 +5,7 @@ The D-Bus Notify transport is separate from the diagnostic EIS session.
 import json
 import math
 import os
+import pwd
 import re
 import secrets
 import stat
@@ -84,6 +85,15 @@ def x11_owner_windows(runtime_env=None,runner=subprocess.run,statter=os.lstat):
     except (ValueError,FileNotFoundError,PermissionError,subprocess.TimeoutExpired):
         return []
 
+def native_owner_state_directory():
+    # A GUI request or inherited XDG_STATE_HOME/HOME is not authority to
+    # redirect owner-private native-input receipts or emergency stop state.
+    native_home = Path(pwd.getpwuid(os.getuid()).pw_dir)
+    if not native_home.is_absolute() or native_home == Path("/"):
+        raise PrecheckError("GUI_OWNER_STATE_HOME_INVALID")
+    return native_home / ".local/state/chatgpt-remote-commander"
+
+
 PORTAL="org.freedesktop.portal.Desktop"
 OBJECT="/org/freedesktop/portal/desktop"
 REMOTE="org.freedesktop.portal.RemoteDesktop"
@@ -116,7 +126,7 @@ class Runtime:
         self.keys=[]
         self.buttons=[]
         self.syms=[]
-        self.state=Path(os.environ.get("XDG_STATE_HOME",str(Path.home()/".local/state")))/"chatgpt-remote-commander"
+        self.state=native_owner_state_directory()
 
     def stopped(self,req):
         local=req.get("stopFile")

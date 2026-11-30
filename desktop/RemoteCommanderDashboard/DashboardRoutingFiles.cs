@@ -1,0 +1,54 @@
+using System;
+using System.IO;
+using System.Text.Json;
+
+namespace RemoteCommander;
+
+// Routing metadata is read-only and must remain inside the ordinary Core
+// state/routing tree. The OS may legitimately store a profile's project files
+// elsewhere; this guard applies only to Core's own routing control files.
+internal static class DashboardRoutingFiles
+{
+    private const long MaxMetadataBytes = 256 * 1024;
+
+    private static bool OrdinaryDirectory(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+            return false;
+        var info = new DirectoryInfo(path);
+        return info.Exists && !info.Attributes.HasFlag(FileAttributes.ReparsePoint);
+    }
+
+    internal static string? VerifiedRoutingDirectory(string stateRoot)
+    {
+        try
+        {
+            if (!OrdinaryDirectory(stateRoot)) return null;
+            var routing = Path.Combine(stateRoot, "routing");
+            return OrdinaryDirectory(routing) ? routing : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                                  or ArgumentException or NotSupportedException) { return null; }
+    }
+
+    internal static JsonDocument? ReadJson(string directory, string file, long maxBytes = MaxMetadataBytes)
+    {
+        try
+        {
+            if (!OrdinaryDirectory(directory) || maxBytes is < 2 or > MaxMetadataBytes) return null;
+            var parent = Path.GetDirectoryName(Path.GetFullPath(file));
+            if (!string.Equals(Path.GetFullPath(directory), parent,
+                               StringComparison.OrdinalIgnoreCase)) return null;
+            var info = new FileInfo(file);
+            if (!info.Exists || info.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                || (info.Length < 2 || info.Length > maxBytes)) return null;
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+            if (stream.Length != info.Length || (stream.Length < 2 || stream.Length > maxBytes))
+                return null;
+            return JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 32 });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException
+                                  or ArgumentException or NotSupportedException or JsonException)
+        { return null; }
+    }
+}

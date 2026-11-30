@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import os
+import pwd
 import re
 import secrets
 import stat
@@ -41,10 +42,13 @@ def ordinary(path: Path, directory=False):
 
 
 def home_root():
-    home_text = os.environ.get("HOME")
-    if not home_text or not Path(home_text).is_absolute() or home_text == "/":
+    # HOME may be overridden by an untrusted caller. Production installations
+    # must be rooted in the OS account database, not a forged environment.
+    native_home = pwd.getpwuid(os.getuid()).pw_dir
+    if (not native_home or not Path(native_home).is_absolute()
+            or native_home == "/" or os.environ.get("HOME") != native_home):
         refuse("NO_PRIVATE_HOME")
-    home = Path(home_text)
+    home = Path(native_home)
     # Reject aliases along the absolute HOME path, not only the final path.
     for parent in reversed((home, *home.parents)):
         if parent.is_symlink():
@@ -66,20 +70,55 @@ def ensure_parents(prefix: Path):
             ordinary(directory, directory=True)
 
 
-def read_payload(folder: Path):
-    ordinary(folder, directory=True)
-    names = set()
+def read_payload(folder: Path, *, include_bytes=False):
+    # Bind the source directory and each member to a live file descriptor.
+    # Path.lstat followed by Path.read_bytes is vulnerable to leaf replacement
+    # between authorization and read; no pathname is reopened after validation.
+    baseline = ordinary(folder, directory=True)
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    folder_fd = os.open(folder, flags)
     raw = {}
-    for child in folder.iterdir():
-        if child.name not in FILES:
+    try:
+        current = os.fstat(folder_fd)
+        if (current.st_dev, current.st_ino) != (baseline.st_dev, baseline.st_ino):
+            refuse("SOURCE_CHANGED")
+        names = set(os.listdir(folder_fd))
+        if names - FILES:
             refuse("UNKNOWN_MEMBER")
-        ordinary(child)
-        if child.stat().st_size > 1_048_576:
-            refuse("OVERSIZED_MEMBER")
-        names.add(child.name)
-        raw[child.name] = child.read_bytes()
-    if names != FILES:
-        refuse("MEMBERS_INCOMPLETE")
+        if names != FILES:
+            refuse("MEMBERS_INCOMPLETE")
+        for name in sorted(names):
+            # Opening an unexpected FIFO for reading must not block before fstat.
+            member_fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC
+                                | os.O_NONBLOCK, dir_fd=folder_fd)
+            try:
+                member = os.fstat(member_fd)
+                if (member.st_uid != os.getuid() or not stat.S_ISREG(member.st_mode)
+                        or member.st_nlink != 1):
+                    refuse("OWNER_OR_FILE_KIND")
+                if member.st_mode & 0o022:
+                    refuse("WRITABLE_BY_OTHERS")
+                if member.st_size > 1_048_576:
+                    refuse("OVERSIZED_MEMBER")
+                data = bytearray()
+                while len(data) <= 1_048_576:
+                    piece = os.read(member_fd, min(65536, 1_048_577 - len(data)))
+                    if not piece:
+                        break
+                    data.extend(piece)
+                if len(data) > 1_048_576:
+                    refuse("OVERSIZED_MEMBER")
+                after = os.fstat(member_fd)
+                if ((after.st_dev, after.st_ino) != (member.st_dev, member.st_ino)
+                        or after.st_size != len(data)
+                        or (after.st_mtime_ns, after.st_ctime_ns)
+                        != (member.st_mtime_ns, member.st_ctime_ns)):
+                    refuse("MEMBER_CHANGED")
+                raw[name] = bytes(data)
+            finally:
+                os.close(member_fd)
+    finally:
+        os.close(folder_fd)
     doc = json.loads(raw["MANIFEST.json"])
     if doc.get("schema") != 1 or doc.get("product") != "remote-commander-linux-control-center-qa-preview":
         refuse("MANIFEST_IDENTITY")
@@ -110,13 +149,43 @@ def read_payload(folder: Path):
             refuse("CHECKSUM_MISMATCH")
     if seen != expected_names:
         refuse("CHECKSUM_INVENTORY")
-    return doc
+    # Carry verified bytes forward to installation: never re-open untrusted
+    # source pathnames after descriptor-based manifest and hash validation.
+    return (doc, raw) if include_bytes else doc
 
 
 def remove_owned(folder: Path):
+    # An approved QA slot may be removed only from the same pinned inode that
+    # was inspected. Deleting folder/file by pathname after validation can
+    # follow an attacker-swapped parent symlink into another directory.
     read_payload(folder)
-    for file in sorted(FILES):
-        (folder / file).unlink()
+    initial = ordinary(folder, directory=True)
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        live = os.fstat(fd)
+        if (live.st_dev, live.st_ino) != (initial.st_dev, initial.st_ino):
+            refuse("REMOVAL_ROOT_CHANGED")
+        if set(os.listdir(fd)) != FILES:
+            refuse("REMOVAL_MEMBER_CHANGED")
+        members = {}
+        for name in sorted(FILES):
+            entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if (entry.st_uid != os.getuid() or not stat.S_ISREG(entry.st_mode)
+                    or entry.st_nlink != 1 or entry.st_mode & 0o022):
+                refuse("REMOVAL_MEMBER_CHANGED")
+            members[name] = (entry.st_dev, entry.st_ino, entry.st_size,
+                             entry.st_mtime_ns, entry.st_ctime_ns)
+        for name, expected in members.items():
+            entry = os.stat(name, dir_fd=fd, follow_symlinks=False)
+            if (entry.st_dev, entry.st_ino, entry.st_size,
+                    entry.st_mtime_ns, entry.st_ctime_ns) != expected:
+                refuse("REMOVAL_MEMBER_CHANGED")
+            os.unlink(name, dir_fd=fd)
+        before_rmdir = folder.lstat()
+        if (before_rmdir.st_dev, before_rmdir.st_ino) != (live.st_dev, live.st_ino):
+            refuse("REMOVAL_ROOT_CHANGED")
+    finally:
+        os.close(fd)
     folder.rmdir()
 
 
@@ -131,7 +200,7 @@ def safe_children(prefix):
 
 
 def install(source: Path, prefix: Path):
-    incoming = read_payload(source)
+    incoming, source_bytes = read_payload(source, include_bytes=True)
     safe_children(prefix)
     current, previous = prefix / "current", prefix / "previous"
     if current.exists():
@@ -148,7 +217,7 @@ def install(source: Path, prefix: Path):
     try:
         for file in sorted(FILES):
             destination = stage / file
-            destination.write_bytes((source / file).read_bytes())
+            destination.write_bytes(source_bytes[file])
             destination.chmod(0o700 if file == "run-control-center.sh" else 0o600)
         read_payload(stage)
         if current.exists():
@@ -253,7 +322,7 @@ def uninstall(prefix: Path):
     print("QA_USERLOCAL_UNINSTALL_PASS")
 
 
-def main():
+def main(*, qa_fixture_prefix: Path | None = None):
     parser = argparse.ArgumentParser()
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--install", action="store_true")
@@ -265,7 +334,9 @@ def main():
     args = parser.parse_args()
     if not args.ack_qa_only:
         refuse("EXPLICIT_QA_ACK_REQUIRED")
-    prefix = home_root()
+    # Only the separate unit-test harness supplies an isolated synthetic
+    # prefix via an in-process call. Real CLI execution always pins OS HOME.
+    prefix = home_root() if qa_fixture_prefix is None else qa_fixture_prefix
     if args.install:
         source = Path(__file__).absolute().parent
         read_payload(source)
