@@ -1,3 +1,5 @@
+// Native installer CI also runs GNOME XDG path preflight regressions.
+import './install-gnome-gui-extension-xdg-roots.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
