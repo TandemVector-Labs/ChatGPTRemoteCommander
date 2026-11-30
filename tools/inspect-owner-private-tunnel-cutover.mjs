@@ -6,12 +6,19 @@ import {fileURLToPath} from 'node:url';
 import {planOwnerPrivateTunnelCutover} from './plan-owner-private-tunnel-cutover.mjs';
 
 const fail=code=>{throw Object.assign(new Error(code),{code});};
+const canonicalMatches=(actual,requested)=>process.platform==='win32'
+  ?actual.toLowerCase()===requested.toLowerCase():actual===requested;
 function regular(file){
-  const s=fs.lstatSync(file);
+  // The selected path is a candidate only: open/read the fixed canonical
+  // identity after rejecting symlinks (including those in ancestor dirs).
+  const canonical=fs.realpathSync.native(file);
+  if(!canonicalMatches(canonical,file))fail('RC012_OWNER_LOCAL_PROFILE_OR_CERT_NOT_REGULAR');
+  const s=fs.lstatSync(canonical);
   if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1
     ||s.size<1||s.size>16384)fail('RC012_OWNER_LOCAL_PROFILE_OR_CERT_NOT_REGULAR');
   if(process.platform==='linux'&&(s.mode&0o077)!==0)
     fail('RC012_OWNER_LOCAL_PROFILE_OR_CERT_NOT_PRIVATE');
+  return canonical;
 }
 async function main(){
   const args=process.argv.slice(2);
@@ -41,26 +48,32 @@ async function main(){
   // Historical single-profile Emad is compatible with default only while
   // the new canonical profile does not also exist.
   const exactPairNamespace=profileDir=>{
+    const canonical=fs.realpathSync.native(profileDir);
+    if(!canonicalMatches(canonical,profileDir))fail('RC012_OWNER_PROFILE_DIR_NOT_PRIVATE');
     if(profileName==='chatgpt-remote-commander')return 'default';
     if(profileName==='Emad'&&!fs.existsSync(
-      path.join(profileDir,'chatgpt-remote-commander.yaml')))return 'default';
+      path.join(canonical,'chatgpt-remote-commander.yaml')))return 'default';
     return profileName;
   };
   let profile,certDir;
   if(process.platform==='win32'){
     if(!path.isAbsolute(process.env.APPDATA??''))fail('RC012_OWNER_APPDATA_REQUIRED');
-    profile=path.join(process.env.APPDATA,'tunnel-client',profileName+'.yaml');
-    certDir=path.join(process.env.APPDATA,'ChatGPTRemoteCommander','private-pair',
+    const appdata=fs.realpathSync.native(process.env.APPDATA);
+    if(!canonicalMatches(appdata,process.env.APPDATA))fail('RC012_OWNER_APPDATA_REQUIRED');
+    profile=path.join(appdata,'tunnel-client',profileName+'.yaml');
+    certDir=path.join(appdata,'ChatGPTRemoteCommander','private-pair',
       exactPairNamespace(path.dirname(profile)));
   }else if(process.platform==='linux'){
-    const home=process.env.HOME;
-    if(typeof home!=='string'||!path.isAbsolute(home))
+    const requestedHome=process.env.HOME;
+    if(typeof requestedHome!=='string'||!path.isAbsolute(requestedHome))
       fail('RC012_OWNER_HOME_REQUIRED');
+    const home=fs.realpathSync.native(requestedHome);
+    if(!canonicalMatches(home,requestedHome))fail('RC012_OWNER_HOME_REQUIRED');
     profile=path.join(home,'.config','tunnel-client',profileName+'.yaml');
     certDir=path.join(home,'.config','chatgpt-remote-commander','private-pair',
       exactPairNamespace(path.dirname(profile)));
   }else fail('RC012_OWNER_CUTOVER_OS_UNSUPPORTED');
-  regular(profile);
+  profile=regular(profile);
   const ownerUid=process.getuid?.();
   if(ownerUid!==undefined&&fs.lstatSync(profile).uid!==ownerUid)
     fail('RC012_OWNER_PROFILE_UID_MISMATCH');
@@ -68,16 +81,21 @@ async function main(){
   if(!parent.isDirectory()||parent.isSymbolicLink()
     ||(ownerUid!==undefined&&(parent.uid!==ownerUid||(parent.mode&0o077)!==0)))
     fail('RC012_OWNER_PROFILE_DIR_NOT_PRIVATE');
-  if(!fs.existsSync(certDir))
-    fail('RC012_OWNER_PAIR_PROFILE_ISOLATION_REQUIRED');
+  let canonicalCertDir;
+  try{canonicalCertDir=fs.realpathSync.native(certDir);}
+  catch(error){
+    if(error?.code==='ENOENT')fail('RC012_OWNER_PAIR_PROFILE_ISOLATION_REQUIRED');
+    throw error;
+  }
+  if(!canonicalMatches(canonicalCertDir,certDir))fail('RC012_OWNER_CERT_DIRECTORY_INVALID');
+  certDir=canonicalCertDir;
   const dir=fs.lstatSync(certDir);
   if(!dir.isDirectory()||dir.isSymbolicLink()
     ||(ownerUid!==undefined&&(dir.uid!==ownerUid||(dir.mode&0o077)!==0)))
     fail('RC012_OWNER_CERT_DIRECTORY_INVALID');
-  const clientCertPath=path.join(certDir,'client.crt');
-  const clientKeyPath=path.join(certDir,'client.key');
-  const clientCaPath=path.join(certDir,'ca.crt');
-  for(const file of [clientCertPath,clientKeyPath,clientCaPath])regular(file);
+  const clientCertPath=regular(path.join(certDir,'client.crt'));
+  const clientKeyPath=regular(path.join(certDir,'client.key'));
+  const clientCaPath=regular(path.join(certDir,'ca.crt'));
   const currentYaml=fs.readFileSync(profile,'utf8');
   const plan=planOwnerPrivateTunnelCutover({
     currentYaml,protectedPort:port,clientCertPath,clientKeyPath,clientCaPath,staticMtls
