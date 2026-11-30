@@ -29,7 +29,7 @@ async function port(){
  }
  throw Error('WORKFLOW_HTTP_NO_SAFE_LOOPBACK_PORT');
 }
-async function fixture(enabled,{forceNoCessation=false}={}){
+async function fixture(enabled,{forceNoCessation=false,forcedFirstBindError=null}={}){
  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'rc-wf-http-'))),app=path.join(root,'app'),project=path.join(root,'project');
  fs.mkdirSync(project);fs.mkdirSync(app);fs.cpSync(path.join(repo,'src'),path.join(app,'src'),{recursive:true});
  if(process.platform==='win32'){
@@ -53,6 +53,17 @@ async function fixture(enabled,{forceNoCessation=false}={}){
   fs.writeFileSync(cfg,raw);
   return createHash('sha256').update(raw).digest('hex');
  };
+ // Fixed diagnostic subprocess for platform-independent bind-error tests.
+ if(forcedFirstBindError!==null&&!['EADDRINUSE','EACCES'].includes(forcedFirstBindError))
+  throw Error('WORKFLOW_HTTP_TEST_BIND_ERROR_INVALID');
+ const simulatedFailure=path.join(root,'simulated-bind-error.mjs');
+ if(forcedFirstBindError!==null){
+  const message=forcedFirstBindError==='EADDRINUSE'
+    ?'Error: listen EADDRINUSE: address already in use 127.0.0.1:'
+    :'Error: listen EACCES: permission denied 127.0.0.1:';
+  fs.writeFileSync(simulatedFailure,
+    'process.stderr.write('+JSON.stringify(message)+'+process.argv[2]+String.fromCharCode(10));process.exit(1);');
+ }
  let expectedHash=writeConfig(),child,output='';
  const start=async()=>{
   // Port availability can change between preflight and the child bind.
@@ -61,7 +72,10 @@ async function fixture(enabled,{forceNoCessation=false}={}){
   for(let attempt=0;attempt<3;attempt++){
    if(attempt){p=await port();config.port=p;expectedHash=writeConfig();}
    output='';
-   child=spawn(process.execPath,[path.join(app,'src','server-v0.3.mjs')],{cwd:app,env:{...process.env,...(forceNoCessation?{XDG_RUNTIME_DIR:''}:{}),REMOTE_COMMANDER_CONFIG:cfg},stdio:['ignore','pipe','pipe']});
+   const simulated=forcedFirstBindError!==null&&attempt===0;
+   child=spawn(process.execPath,simulated
+     ?[simulatedFailure,String(p)]
+     :[path.join(app,'src','server-v0.3.mjs')],{cwd:app,env:{...process.env,...(forceNoCessation?{XDG_RUNTIME_DIR:''}:{}),REMOTE_COMMANDER_CONFIG:cfg},stdio:['ignore','pipe','pipe']});
    child.stdout.on('data',d=>output=(output+d).slice(-20000));
    child.stderr.on('data',d=>output=(output+d).slice(-20000));
    let collision=false;
@@ -92,7 +106,29 @@ async function fixture(enabled,{forceNoCessation=false}={}){
   await fs.promises.rm(root,{recursive:true,force:true,maxRetries:60,retryDelay:100});
  }};
 }
-test('fixture retries only a real loopback EADDRINUSE race and retains config-hash verification',async()=>{
+test('fixture retries native-shaped EADDRINUSE on both OS and re-pins health hash',async()=>{
+ const f=await fixture(false,{forcedFirstBindError:'EADDRINUSE'}),initial=f.p;
+ try{
+  await f.start();
+  assert.notEqual(f.p,initial);
+  assert.equal(f.p,f.config.port);
+  const response=await fetch('http://127.0.0.1:'+f.p+'/health');
+  assert.equal(response.status,200);
+  const health=await response.json();
+  assert.equal(health.configSha256,
+    createHash('sha256').update(JSON.stringify(f.config)).digest('hex'));
+ }finally{await f.dispose();}
+});
+test('non-EADDRINUSE child failure refuses retry and retains original port',async()=>{
+ const f=await fixture(false,{forcedFirstBindError:'EACCES'}),initial=f.p;
+ try{
+  await assert.rejects(f.start(),/EACCES/);
+  assert.equal(f.p,initial);
+ }finally{await f.dispose();}
+});
+test('Linux actual occupied loopback port exercises the native retry path',{
+ skip:process.platform!=='linux'
+},async()=>{
  const f=await fixture(false),originalPort=f.p;
  const sockets=new Set();
  const blocker=net.createServer(socket=>{
