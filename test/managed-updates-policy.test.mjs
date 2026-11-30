@@ -174,7 +174,7 @@ test('stable asset downloader pins exact host, size, digest and cleans partial f
        body:(async function*(){yield bytes})()
      })}),/REDIRECT_DENIED/);
    const falseDest=path.join(dir,'false',name);
-   fs.mkdirSync(path.dirname(falseDest));
+   fs.mkdirSync(path.dirname(falseDest),{mode:0o700});
    await assert.rejects(downloadPublicReleaseAsset({tag:'v0.12.0',name,
      destination:falseDest,expectedSha256:'0'.repeat(64),
      expectedBytes:1500,fetcher:async()=>({
