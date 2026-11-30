@@ -21,7 +21,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$Repo = 'https://github.com/GOD13emad/ChatGPTRemoteCommander.git'
+$Repo = 'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012.git'
 
 if ($PowerMode -and $StandardMode) {
   throw 'Use only one of -PowerMode or -StandardMode.'

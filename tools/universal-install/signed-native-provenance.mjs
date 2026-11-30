@@ -9,11 +9,11 @@ import {createHash} from 'node:crypto';
 import tls from 'node:tls';
 import {spawnSync} from 'node:child_process';
 
-const REPO='GOD13emad/ChatGPTRemoteCommander';
+const REPO='TandemVector-Labs/ChatGPTRemoteCommander-v012';
 const WORKFLOW=REPO+'/.github/workflows/unified-installer-pilot.yml';
 // Immutable IDs resist repository rename/squatting of the public name.
-const REPO_ID='1374266155';
-const OWNER_ID='94546844';
+const REPO_ID='1477266283';
+const OWNER_ID='334108004';
 const SHA=/^[a-f0-9]{64}$/;
 const HEAD=/^[a-f0-9]{40}$/;
 const MAX_PUBLIC_ATTESTATION_BYTES=4*1024*1024;

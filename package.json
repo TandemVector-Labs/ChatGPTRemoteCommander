@@ -116,6 +116,6 @@
     "test:v1-01-hybrid-oauth": "npm run check:v1-01-hybrid-oauth && node --test test/v2-oauth-jwks.test.mjs test/v2-oauth-provider-preflight.test.mjs test/v2-oauth-provider-discovery.test.mjs",
     "test:timeout-bounds": "node --test test/timeout-limits.test.mjs"
   },
-  "repository": "https://github.com/GOD13emad/ChatGPTRemoteCommander",
+  "repository": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012",
   "license": "MIT"
 }

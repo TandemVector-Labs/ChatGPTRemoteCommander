@@ -5,8 +5,8 @@
   "author": {
     "name": "GOD13emad"
   },
-  "homepage": "https://github.com/GOD13emad/ChatGPTRemoteCommander",
-  "repository": "https://github.com/GOD13emad/ChatGPTRemoteCommander",
+  "homepage": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012",
+  "repository": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012",
   "license": "MIT",
   "skills": "./skills/",
   "interface": {
@@ -19,9 +19,9 @@
       "Read",
       "Write"
     ],
-    "websiteURL": "https://github.com/GOD13emad/ChatGPTRemoteCommander",
-    "privacyPolicyURL": "https://github.com/GOD13emad/ChatGPTRemoteCommander/blob/main/PRIVACY.md",
-    "termsOfServiceURL": "https://github.com/GOD13emad/ChatGPTRemoteCommander/blob/main/TERMS.md",
+    "websiteURL": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012",
+    "privacyPolicyURL": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/blob/main/PRIVACY.md",
+    "termsOfServiceURL": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/blob/main/TERMS.md",
     "defaultPrompt": [
       "Report this computer's Remote Commander status without changing anything."
     ],

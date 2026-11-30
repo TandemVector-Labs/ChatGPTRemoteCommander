@@ -36,7 +36,7 @@ resolve_template() {
   command -v curl >/dev/null 2>&1 || { echo 'curl is required to download the Plugin template' >&2; exit 1; }
   curl --fail --silent --show-error --location \
     --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
-    'https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest/download/plugin-template.zip' -o "$zip"
+    'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest/download/plugin-template.zip' -o "$zip"
   if command -v unzip >/dev/null 2>&1; then
     unzip -q "$zip" -d "$TEMP_TEMPLATE_ROOT"
   elif command -v python3 >/dev/null 2>&1; then

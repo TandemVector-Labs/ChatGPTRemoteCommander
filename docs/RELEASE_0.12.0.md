@@ -2,7 +2,7 @@
 
 **Release status:** The project owner expressly authorized public distribution as an **UNSIGNED Stable** release of Commander 1 `v0.12.0` on **2026-11-10**. This document records the version-specific *signature waiver*, not a published GitHub Release, completed installation, successful hosted CI, or final Stable acceptance. The release train is currently `INTEGRATION_CANDIDATE_NOT_FINAL` / `NoPromote`. Do **not** create the `v0.12.0` tag, release, Latest-channel switch, or unattended fleet update before the remaining independent gates pass.
 
-**Project brand:** TandemVector Labs (project metadata, not a Windows-trusted publisher). Source: https://github.com/GOD13emad/ChatGPTRemoteCommander. Principal source maintainer: Dr. Aliakbar Emadoddin (@GOD13emad). Supporting maintainer: MMZ (@mohammadmohammadzadeh19960-code).
+**Project brand:** TandemVector Labs (project metadata, not a Windows-trusted publisher). Source: https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012. Principal source maintainer: Dr. Aliakbar Emadoddin (@GOD13emad). Supporting maintainer: MMZ (@mohammadmohammadzadeh19960-code).
 
 ## Windows installer: UNSIGNED
 

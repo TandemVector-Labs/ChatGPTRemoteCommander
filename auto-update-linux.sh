@@ -16,7 +16,7 @@ DISABLE_CAPS=()
 ENABLE_CAPS=()
 BROWSER_EXECUTABLE=""
 BROWSER_PROFILE_ROOT=""
-REPO_URL="${REMOTE_COMMANDER_REPO_URL:-https://github.com/GOD13emad/ChatGPTRemoteCommander.git}"
+REPO_URL="${REMOTE_COMMANDER_REPO_URL:-https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012.git}"
 CURL_CONNECT_TIMEOUT="${REMOTE_COMMANDER_CURL_CONNECT_TIMEOUT:-15}"
 CURL_MAX_TIME="${REMOTE_COMMANDER_CURL_MAX_TIME:-180}"
 STATE_ROOT="${XDG_STATE_HOME:-$HOME/.local/state}/chatgpt-remote-commander"
@@ -256,11 +256,11 @@ latest_ref(){
   effective="$(curl --fail --silent --show-error --location --head \
     --connect-timeout "$CURL_CONNECT_TIMEOUT" --max-time "$CURL_MAX_TIME" \
     --output /dev/null --write-out '%{url_effective}' \
-    https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest 2>/dev/null || true)"
+    https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest 2>/dev/null || true)"
   # Require canonical HTTPS GitHub release URL, otherwise fall back to REST API.
-  tag="$(printf '%s' "$effective" | sed -nE 's#^https://github[.]com/GOD13emad/ChatGPTRemoteCommander/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | head -n1)"
+  tag="$(printf '%s' "$effective" | sed -nE 's#^https://github[.]com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$#\1#p' | head -n1)"
   if [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then printf '%s\n' "$tag"; return; fi
-  body="$(curl_fetch -H 'User-Agent: ChatGPTRemoteCommander-Updater' https://api.github.com/repos/GOD13emad/ChatGPTRemoteCommander/releases/latest 2>/dev/null || true)"
+  body="$(curl_fetch -H 'User-Agent: ChatGPTRemoteCommander-Updater' https://api.github.com/repos/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest 2>/dev/null || true)"
   tag="$(printf '%s' "$body" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n1)"
   [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'latest published release tag discovery failed' >&2; return 1; }
   printf '%s\n' "$tag"

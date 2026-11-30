@@ -147,7 +147,7 @@ test('stable asset downloader pins exact host, size, digest and cleans partial f
    await downloadPublicReleaseAsset({tag:'v0.12.0',name,
      destination:dest,expectedSha256:digest,expectedBytes:1500,
      fetcher:async url=>{
-       assert.equal(url,'https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/download/v0.12.0/'+name);
+       assert.equal(url,'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/download/v0.12.0/'+name);
        return response;
      }});
    assert.equal(fs.readFileSync(dest).length,1500);
@@ -162,7 +162,7 @@ test('stable asset downloader pins exact host, size, digest and cleans partial f
    await assert.rejects(downloadPublicReleaseAsset({tag:'v0.12.0',name,
      destination:falseDest,expectedSha256:'0'.repeat(64),
      expectedBytes:1500,fetcher:async()=>({
-       status:200,url:'https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/download/v0.12.0/'+name,
+       status:200,url:'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/download/v0.12.0/'+name,
        body:(async function*(){yield bytes})()
      })}),/HASH_MISMATCH/);
    assert.equal(fs.existsSync(falseDest),false);

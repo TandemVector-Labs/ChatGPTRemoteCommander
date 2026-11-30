@@ -10,7 +10,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {verifyPublicSignedNativeRelease,windowsNativePowerShell} from './signed-native-provenance.mjs';
 import {verifyV012Publication,nativeV012ReleaseAssetSet,isV012InstalledVersion} from './release-admission-0.12.mjs';
 
-const REPO='GOD13emad/ChatGPTRemoteCommander';
+const REPO='TandemVector-Labs/ChatGPTRemoteCommander-v012';
 const TAG=/^v0\.12\.(?:0|[1-9][0-9]*)$/;
 const COMMIT=/^[a-f0-9]{40}$/;
 const SHA256=/^[a-f0-9]{64}$/;

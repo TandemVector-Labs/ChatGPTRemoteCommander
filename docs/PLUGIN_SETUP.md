@@ -113,7 +113,7 @@ Use the provided PNG assets as-is, or replace them with your own assets while ke
 
 ## 6. Test privately
 
-For supported local ChatGPT Desktop/Codex testing, this repository already exposes `.agents/plugins/marketplace.json`. Add the GitHub marketplace with `codex plugin marketplace add GOD13emad/ChatGPTRemoteCommander --ref main`, then run `codex plugin add chatgpt-remote-commander@chatgpt-remote-commander`. Verify with `codex plugin list` and reload ChatGPT Desktop if required. The repository also marks the Plugin installed-by-default for local marketplace use; product policy or user approval can still control installation.
+For supported local ChatGPT Desktop/Codex testing, this repository already exposes `.agents/plugins/marketplace.json`. Add the GitHub marketplace with `codex plugin marketplace add TandemVector-Labs/ChatGPTRemoteCommander-v012 --ref main`, then run `codex plugin add chatgpt-remote-commander@chatgpt-remote-commander`. Verify with `codex plugin list` and reload ChatGPT Desktop if required. The repository also marks the Plugin installed-by-default for local marketplace use; product policy or user approval can still control installation.
 
 For workspace distribution, admins can import a supported GitHub marketplace or publish a local plugin to the workspace. App access and authentication are still controlled by the workspace; importing a plugin does not grant access to the app.
 

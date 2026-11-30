@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 
-export const PINNED_RELEASE_ENDPOINT = 'https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest';
+export const PINNED_RELEASE_ENDPOINT = 'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest';
 
 // A substring occurrence is not an origin check. Require exact endpoint identity.
 export function isPinnedReleaseEndpoint(value) {
@@ -14,7 +14,7 @@ export function isPinnedReleaseEndpoint(value) {
       url.port === '' &&
       url.username === '' &&
       url.password === '' &&
-      url.pathname === '/GOD13emad/ChatGPTRemoteCommander/releases/latest' &&
+      url.pathname === '/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest' &&
       url.search === '' &&
       url.hash === '';
   } catch {
@@ -40,14 +40,14 @@ export function assertPinnedReleaseDiscovery(source, platform) {
   const endpoint = extractReleaseDiscoveryEndpoint(source, platform);
   assert.equal(isPinnedReleaseEndpoint(endpoint), true, 'RELEASE_DISCOVERY_UNTRUSTED_ENDPOINT');
   if (platform === 'windows') {
-    assert.match(source, /if\(\$effective -cmatch '\^https:\/\/github\[\.\]com\/GOD13emad\/ChatGPTRemoteCommander\/releases\/tag\//,
+    assert.match(source, /if\(\$effective -cmatch '\^https:\/\/github\[\.\]com\/TandemVector-Labs\/ChatGPTRemoteCommander-v012\/releases\/tag\//,
       'Windows redirect must be bound to the pinned HTTPS GitHub repository');
     assert.match(source, /\(v\\d\+\\\.\\d\+\\\.\\d\+\)\$'\)/,
       'Windows release redirect version matching must be anchored');
   } else {
     assert.match(source, /--write-out '%\{url_effective\}'/,
       'Linux updater must validate the effective redirect URL');
-    assert.match(source, /sed -nE 's#\^https:\/\/github\[\.\]com\/GOD13emad\/ChatGPTRemoteCommander\/releases\/tag\//,
+    assert.match(source, /sed -nE 's#\^https:\/\/github\[\.\]com\/TandemVector-Labs\/ChatGPTRemoteCommander-v012\/releases\/tag\//,
       'Linux redirect must be bound to the pinned HTTPS GitHub repository');
     assert.match(source, /\(v\[0-9\]\+\\\.\[0-9\]\+\\\.\[0-9\]\+\)\$#/,
       'Linux release redirect version matching must be anchored');

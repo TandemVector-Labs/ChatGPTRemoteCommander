@@ -29,7 +29,7 @@ foreach($requestedProfile in $TargetProfile){
 }
 $TargetProfile=@($TargetProfile|Select-Object -Unique)
 
-$Repo='https://github.com/GOD13emad/ChatGPTRemoteCommander.git'
+$Repo='https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012.git'
 if($SourceBundle){
   if($SourceBundleSha256 -notmatch '^[0-9a-fA-F]{64}$'){throw 'Source bundle SHA-256 is required.'}
   if(-not [IO.Path]::IsPathFullyQualified($SourceBundle)){throw 'Source bundle path must be absolute.'}
@@ -345,13 +345,13 @@ function Get-LatestTag {
   if($SourceRef){ return $SourceRef }
   $tag=''
   try{
-    $latest=Invoke-WebRequest -Method Head -Uri 'https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest' -MaximumRedirection 5 -TimeoutSec 20 -Headers @{'User-Agent'='ChatGPTRemoteCommander-Updater'}
+    $latest=Invoke-WebRequest -Method Head -Uri 'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest' -MaximumRedirection 5 -TimeoutSec 20 -Headers @{'User-Agent'='ChatGPTRemoteCommander-Updater'}
     $effective=[string]$latest.BaseResponse.RequestMessage.RequestUri.AbsoluteUri
     # Require canonical HTTPS GitHub release origin and exact repository path.
-    if($effective -cmatch '^https://github[.]com/GOD13emad/ChatGPTRemoteCommander/releases/tag/(v\d+\.\d+\.\d+)$'){ $tag=[string]$Matches[1] }
+    if($effective -cmatch '^https://github[.]com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/tag/(v\d+\.\d+\.\d+)$'){ $tag=[string]$Matches[1] }
   }catch{}
   if($tag -match '^v\d+\.\d+\.\d+$'){ return $tag }
-  $release=Invoke-RestMethod 'https://api.github.com/repos/GOD13emad/ChatGPTRemoteCommander/releases/latest' -Headers @{'User-Agent'='ChatGPTRemoteCommander-Updater'} -TimeoutSec 20
+  $release=Invoke-RestMethod 'https://api.github.com/repos/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest' -Headers @{'User-Agent'='ChatGPTRemoteCommander-Updater'} -TimeoutSec 20
   if($release.draft -or $release.prerelease){ throw 'LATEST_RELEASE_NOT_STABLE' }
   $tag=[string]$release.tag_name
   if($tag -notmatch '^v\d+\.\d+\.\d+$'){ throw 'LATEST_RELEASE_TAG_INVALID' }

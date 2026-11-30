@@ -1,15 +1,13 @@
-# Publisher and maintainers — Remote Commander Core
+# Publisher and maintainers — Remote Commander
 
-**Public project / installer publisher brand:** **TandemVector Labs**, for engineering, software R&D and developer tools. The canonical public repository is [GOD13emad/ChatGPTRemoteCommander](https://github.com/GOD13emad/ChatGPTRemoteCommander), currently owned by GitHub account `GOD13emad` (a user account). A separately verifiable GitHub organization or registered legal company is **not evidenced by that repository ownership**. The brand may be displayed in project and installer metadata, but it is not a trusted Authenticode Windows publisher identity.
+**Project / installer brand:** TandemVector Labs. The first-public distribution candidate is [TandemVector-Labs/ChatGPTRemoteCommander-v012](https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012), currently a private GitHub organization repository (ID 1477266283; organization owner ID 334108004). GitHub organization ownership does not establish registration as a legal company. The brand is not a trusted Authenticode Windows publisher identity.
 
-**Main source and release maintainer:** Aliakbar Emadoddin, @GOD13emad; registered Core source repository owner and authenticated release custodian.
+**Principal source maintainer:** Aliakbar Emadoddin, @GOD13emad.
 
-**Supporting contributor and co-maintainer:** MMZ, @mohammadmohammadzadeh19960-code; public organization member.
+**Co-maintainer:** MMZ, @mohammadmohammadzadeh19960-code.
 
-**Distribution repository:** https://github.com/GOD13emad/ChatGPTRemoteCommander. **License:** MIT.
+**License:** MIT. First integrated Stable target: v0.12.0.
 
-**Owner decision:** Unsigned distribution is explicitly authorized for the first public v0.12.0 release only, conditional on independent acceptance. See [release admission](RELEASE_0.12.0.md).
+**Windows publisher trust:** UNSIGNED unless an actual trusted Authenticode signature is verified. Any applicable version-specific waiver must satisfy the [release admission](RELEASE_0.12.0.md) policy, checked SHA256SUMS, and independently verified GitHub Sigstore provenance. Windows may display Unknown publisher. Do not disable OS protections.
 
-**Windows publisher trust:** UNSIGNED. The maintainer names and GitHub organization brand are not a trusted Authenticode Windows publisher, which may display Unknown publisher. The release requires checked SHA256SUMS and independently verified GitHub Sigstore build provenance; no Windows protections are disabled.
-
-**Status:** integration candidate, not yet released as Stable. NoPromote until all required release and installed acceptance gates pass.
+**Status:** private integration candidate, not an accepted Stable release. NoPromote until all required release and installed acceptance gates pass.

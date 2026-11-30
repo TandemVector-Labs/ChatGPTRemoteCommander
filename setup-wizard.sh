@@ -200,7 +200,7 @@ trap cleanup EXIT
 resolve_installer(){
   if [[ -f "$SCRIPT_DIR/install.sh" ]]; then printf '%s\n' "$SCRIPT_DIR/install.sh"; return; fi
   TMP="$(mktemp -d)"
-  local base='https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest/download'
+  local base='https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest/download'
   command -v curl >/dev/null 2>&1 || { echo 'curl is required' >&2; exit 1; }
   curl -fsSL --connect-timeout 15 --max-time 180 "$base/install.sh" -o "$TMP/install.sh"
   curl -fsSL --connect-timeout 15 --max-time 180 "$base/SHA256SUMS.txt" -o "$TMP/SHA256SUMS.txt"

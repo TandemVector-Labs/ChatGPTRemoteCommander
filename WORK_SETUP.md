@@ -3,7 +3,7 @@
 Use this file when the user gives ChatGPT Work or Codex the repository URL and asks it to complete setup, create/install the Plugin, and reach a real FINAL PASS.
 
 Repository:
-https://github.com/GOD13emad/ChatGPTRemoteCommander
+https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012
 
 ## Mandatory handoff choice
 
@@ -58,7 +58,7 @@ This repository includes:
 For explicitly authorized local ChatGPT Desktop / Codex development only, the source marketplace is a development path, not the admitted public installer:
 
 ```bash
-codex plugin marketplace add GOD13emad/ChatGPTRemoteCommander --ref main
+codex plugin marketplace add TandemVector-Labs/ChatGPTRemoteCommander-v012 --ref main
 ```
 
 Then install the repository Plugin from that marketplace with:
@@ -81,7 +81,7 @@ In ChatGPT Work, run:
 @plugin-creator create a plugin for ChatGPT and Codex using my MCP server.
 Use REGISTERED_PLUGIN_ASDK_APP_ID and name it ChatGPT Remote Commander.
 Use the workflow skill and icon/logo assets from:
-https://github.com/GOD13emad/ChatGPTRemoteCommander/tree/main/plugin-template
+https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/tree/main/plugin-template
 Include a personal marketplace entry so I can install and test it locally.
 Keep the existing MCP app connection and authentication settings unchanged.
 Do not include any Runtime API key, tunnel credential, bearer token, or private key.
@@ -131,7 +131,7 @@ An eligible workspace admin can import this repository:
 
 1. Workspace settings → Plugins.
 2. Add → Import marketplace.
-3. Source: `https://github.com/GOD13emad/ChatGPTRemoteCommander`
+3. Source: `https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012`
 4. Path: leave empty because `.agents/plugins/marketplace.json` is at repository root.
 5. For the public first release, pin the admitted `v0.12.0` tag. Development source sync is not release acceptance.
 6. Import the marketplace.

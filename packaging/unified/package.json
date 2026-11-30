@@ -15,7 +15,7 @@
   },
   "description": "Cross-platform Remote Commander pilot with source-pinned isolated Core",
   "author": "Aliakbar Emadoddin <94546844+GOD13emad@users.noreply.github.com>",
-  "homepage": "https://github.com/GOD13emad/ChatGPTRemoteCommander",
+  "homepage": "https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012",
   "overrides": {
     "minimatch@>=7.0.0 <11.0.1": "11.0.9"
   }

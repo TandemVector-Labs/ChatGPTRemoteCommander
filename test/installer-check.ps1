@@ -6,7 +6,7 @@ $errors = $null
 if ($errors.Count) { throw ($errors | ForEach-Object Message | Out-String) }
 $text = Get-Content -Raw -LiteralPath $Installer
 $required = @(
-  'GOD13emad/ChatGPTRemoteCommander.git',
+  'TandemVector-Labs/ChatGPTRemoteCommander-v012.git',
   'openai/tunnel-client/releases/download',
   'SHA256SUMS.txt',
   '-InstallPrerequisites',

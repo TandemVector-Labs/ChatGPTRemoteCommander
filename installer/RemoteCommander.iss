@@ -21,7 +21,7 @@ AppVersion={#MyVersion}
 AppVerName=Remote Commander {#MyVersion}
 AppPublisher=TandemVector Labs
 AppPublisherURL=https://github.com/Usefull-Skills
-AppSupportURL=https://github.com/GOD13emad/ChatGPTRemoteCommander/issues
+AppSupportURL=https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/issues
 ; AppPublisher is installer metadata, not an Authenticode-trusted publisher identity.
 DefaultDirName={localappdata}\Programs\Remote Commander
 DefaultGroupName=Remote Commander

@@ -6,7 +6,7 @@ EXPECTED_COMMIT="${REMOTE_COMMANDER_EXPECTED_COMMIT:-}"
 INSTALL_DIR=""
 ENABLE_GUI=0
 START_SERVER=1
-REPO_URL="${REMOTE_COMMANDER_REPO_URL:-https://github.com/GOD13emad/ChatGPTRemoteCommander.git}"
+REPO_URL="${REMOTE_COMMANDER_REPO_URL:-https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012.git}"
 
 usage() {
   cat <<'USAGE'

@@ -151,7 +151,7 @@ for (const file of ['WORK_SETUP.md','docs/PLUGIN_SETUP.md','plugin-template/WORK
   const guide = read(file);
   if (!guide.includes('NoPromote') || guide.includes('releases/latest/download/')) fail(file+' lacks native release boundary');
 }
-for (const required of ['codex plugin marketplace add GOD13emad/ChatGPTRemoteCommander --ref main','codex plugin add chatgpt-remote-commander@chatgpt-remote-commander','NoPromote','exact native v0.12.0','explicit verified local template source','Workspace settings → Plugins','@plugin-creator','plugin_asdk_app_','Do not substitute a fuzzy Plugin Directory search result','GUI Control in Work','gui_screenshot','FINAL PASS in Work','build-device-plugin.ps1','build-device-plugin.sh','Admin → Plugins → Add → Upload plugin']) if (!work.includes(required)) fail(`WORK_SETUP missing ${required}`);
+for (const required of ['codex plugin marketplace add TandemVector-Labs/ChatGPTRemoteCommander-v012 --ref main','codex plugin add chatgpt-remote-commander@chatgpt-remote-commander','NoPromote','exact native v0.12.0','explicit verified local template source','Workspace settings → Plugins','@plugin-creator','plugin_asdk_app_','Do not substitute a fuzzy Plugin Directory search result','GUI Control in Work','gui_screenshot','FINAL PASS in Work','build-device-plugin.ps1','build-device-plugin.sh','Admin → Plugins → Add → Upload plugin']) if (!work.includes(required)) fail(`WORK_SETUP missing ${required}`);
 const workPrompt = read('plugin-template/WORK_INSTALL_PROMPT.md');
 for (const required of ['Read START_HERE.md first','WORK_SETUP.md','@plugin-creator','install-work-plugin.ps1/.sh','real tool invocation','gui_status','gui_screenshot']) if (!workPrompt.includes(required)) fail(`WORK_INSTALL_PROMPT missing ${required}`);
 const skill = read('plugin-template/skills/remote-commander/SKILL.md');
@@ -180,7 +180,7 @@ for (const lang of langs) {
   if (!t.includes('START_HERE.md')) fail(`${p} does not point to canonical onboarding`);
   for (const required of ['v0.12.0','NoPromote','RELEASE_0.12.0.md','UNIVERSAL_INSTALLER_V012.md','system_status']) if (!t.includes(required)) fail(p+' missing native admission: '+required);
   if (t.includes('releases/latest/download/')) fail(p+' references unqualified latest asset');
-  for (const stale of ['raw.githubusercontent.com/GOD13emad/ChatGPTRemoteCommander/main/install.ps1','Download ZIP','npm start','keep this window open']) {
+  for (const stale of ['raw.githubusercontent.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/main/install.ps1','Download ZIP','npm start','keep this window open']) {
     if (t.toLowerCase().includes(stale.toLowerCase())) fail(`${p} contains stale flow: ${stale}`);
   }
 }

@@ -4,7 +4,7 @@ Paste the block below into ChatGPT Work after opening the GitHub repository.
 
 ```text
 Set up and finalize ChatGPT Remote Commander from:
-https://github.com/GOD13emad/ChatGPTRemoteCommander
+https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012
 
 Read START_HERE.md first and use it as the single source of truth.
 Also read WORK_SETUP.md before packaging or installing the Plugin.

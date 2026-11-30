@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {PUBLICATION_REPO,nativeGhEnvironment,readNativeGhApiStatus,
   observeNativeGitHubPublication} from '../tools/universal-install/native-github-publication.mjs';
 const commit='a'.repeat(40),tag='v0.12.0-dev.86';
-const repo={id:1374266155,full_name:PUBLICATION_REPO,owner:{id:94546844},permissions:{push:true}};
+const repo={id:1477266283,full_name:PUBLICATION_REPO,owner:{id:334108004},permissions:{push:true}};
 const release={id:52,tag_name:tag,draft:false,prerelease:true,published_at:'2026-11-30T00:00:00Z'};
 function http(code,body){return {status:code===200?0:1,stdout:`HTTP/2.0 ${code} ${code===200?'OK':'Not Found'}\r\ncontent-type: application/json\r\n\r\n${JSON.stringify(body)}`,stderr:''};}
 function fixture(platform='linux',currentTag=tag){

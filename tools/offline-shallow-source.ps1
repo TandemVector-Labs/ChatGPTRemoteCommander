@@ -12,7 +12,7 @@ param(
   [string]$RepoRoot = ''
 )
 $ErrorActionPreference='Stop'
-$upstream='https://github.com/GOD13emad/ChatGPTRemoteCommander.git'
+$upstream='https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012.git'
 if($ExpectedCommit -notmatch '^[0-9a-fA-F]{40}$'){throw 'SHALLOW_SOURCE_BAD_COMMIT'}
 $ExpectedCommit=$ExpectedCommit.ToLowerInvariant()
 if($SourceRef -notmatch '^[A-Za-z0-9._/-]{1,128}$' -or $SourceRef -match '(^|/)\.\.?(/|$)'){

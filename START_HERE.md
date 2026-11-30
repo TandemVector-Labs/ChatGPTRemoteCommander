@@ -2,7 +2,7 @@
 
 > **Assisted installation — first public v0.12.0.** The native package architecture is Windows NSIS and Linux DEB, with one native installation per host. The current source is a development candidate (NoPromote), not an admitted release. Never install a CI artifact as an admitted public release. Preserve existing profiles, credentials and recovery state. Do not proceed to installation before the [release admission](docs/RELEASE_0.12.0.md) gates pass.
 
-Repository: https://github.com/GOD13emad/ChatGPTRemoteCommander
+Repository: https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012
 
 ## Rules for the assisting ChatGPT
 
@@ -204,7 +204,7 @@ Use this prompt:
 
 ```text
 Set up this repository on my computer from zero to FINAL PASS:
-https://github.com/GOD13emad/ChatGPTRemoteCommander
+https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012
 
 Read START_HERE.md first and treat it as the single source of truth.
 Guide me one checkpoint at a time. Never ask me to paste API keys or tunnel secrets into chat.

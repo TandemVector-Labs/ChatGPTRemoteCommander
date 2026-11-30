@@ -62,7 +62,7 @@ if [[ '__RC_BUILD_QA_ONLY__' == 1 ]]; then
     command -v timeout >/dev/null || { echo 'V012_QA_SOURCE_TIMEOUT_REQUIRED' >&2; exit 4; }
     ref="refs/heads/$REMOTE_COMMANDER_SOURCE_REF"
     resolved="$(GIT_TERMINAL_PROMPT=0 timeout 20s git ls-remote --exit-code --heads \
-      https://github.com/GOD13emad/ChatGPTRemoteCommander.git "$ref" 2>/dev/null \
+      https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012.git "$ref" 2>/dev/null \
       | awk -v exact="$ref" '$2 == exact {print $1}')" || {
       echo 'V012_QA_SOURCE_UNREACHABLE' >&2; exit 4;
     }

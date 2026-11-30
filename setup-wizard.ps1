@@ -38,7 +38,7 @@ $ScriptRoot=if($MyInvocation.MyCommand.Path){Split-Path -Parent $MyInvocation.My
 $Temp=$null
 
 function Get-LatestAsset([string]$Name,[string]$Destination){
-  $base='https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest/download'
+  $base='https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest/download'
   Invoke-WebRequest -Uri "$base/$Name" -OutFile $Destination -TimeoutSec 180
 }
 function Resolve-Installer {

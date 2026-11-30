@@ -35,7 +35,7 @@ function Resolve-TemplateSource {
   $script:TempTemplateRoot = Join-Path ([IO.Path]::GetTempPath()) ('chatgpt-remote-commander-template-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Force $script:TempTemplateRoot | Out-Null
   $zip = Join-Path $script:TempTemplateRoot 'plugin-template.zip'
-  $url = 'https://github.com/GOD13emad/ChatGPTRemoteCommander/releases/latest/download/plugin-template.zip'
+  $url = 'https://github.com/TandemVector-Labs/ChatGPTRemoteCommander-v012/releases/latest/download/plugin-template.zip'
   Write-Host 'Local Plugin template not found; downloading latest Release template.'
   Invoke-WebRequest -Uri $url -OutFile $zip
   Expand-Archive -LiteralPath $zip -DestinationPath $script:TempTemplateRoot -Force
