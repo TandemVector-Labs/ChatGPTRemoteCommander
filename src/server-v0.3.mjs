@@ -1169,6 +1169,10 @@ if (protectedPrivateRuntime || ownerLocalDevRequested) {
   process.on('SIGINT', stopProtectedCore);
 }
 
+server.on('error', error => {
+  console.error('HTTP_LISTEN_FAILED', error);
+  process.exitCode = 1;
+});
 server.listen(config.port, config.host, async () => {
   try {
     await mkdir(path.dirname(runtimeStatePath), { recursive: true });
