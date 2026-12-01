@@ -115,18 +115,31 @@ def pack(output: Path):
         f"{hashlib.sha256(raw).hexdigest()}  {name}\n"
         for name, raw in sorted(entries.items())
     ).encode("utf-8")
-    # A caller-controlled output must not traverse symlinked ancestors.
-    # Compare canonical parent before opening and pin the directory by fd;
-    # writing through openat prevents a renamed parent redirecting the ZIP.
+    # Pin every ancestor to a directory descriptor, never following an alias.
+    # A single open(parent, O_NOFOLLOW) is insufficient when a parent of parent
+    # is replaced before the final open. All ZIP mutations remain beneath the
+    # last opened descriptor even if an attacker later renames a directory.
     parent = output.parent
-    if not parent.is_dir() or parent.resolve(strict=True) != parent:
+    if not parent.is_absolute() or '..' in parent.parts:
         raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK")
-    if output.is_symlink() or output.exists():
-        raise ValueError("OUTPUT_EXISTS_OR_IS_SYMLINK")
-    dir_fd = os.open(parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        if os.fstat(dir_fd).st_ino != os.stat(parent, follow_symlinks=False).st_ino:
+        dir_fd = os.open(parent.anchor, dir_flags)
+        for component in parent.parts[1:]:
+            try:
+                next_fd = os.open(component, dir_flags, dir_fd=dir_fd)
+            finally:
+                os.close(dir_fd)
+            dir_fd = next_fd
+    except OSError as exc:
+        raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK") from exc
+    try:
+        opened = os.fstat(dir_fd)
+        current = os.stat(parent, follow_symlinks=False)
+        if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
             raise ValueError("OUTPUT_DIRECTORY_CHANGED")
+        if output.is_symlink() or output.exists():
+            raise ValueError("OUTPUT_EXISTS_OR_IS_SYMLINK")
         output_fd = os.open(output.name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                             0o600, dir_fd=dir_fd)
         with os.fdopen(output_fd, "w+b") as stream:
