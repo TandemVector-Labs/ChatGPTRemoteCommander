@@ -1100,7 +1100,20 @@ test('v0.12 protected Core composition uses J01 and signed worker before real re
   }finally{
     await runtime?.close();
     receiptStore.close();
-    nativeLease?.close();
+    if(nativeLease){
+      // A Windows HTTP reply can precede the final lease-work finally().
+      // Do not weaken the production fail-closed in-flight guard: wait only
+      // for an actual drain, then demand close; permanently stuck work fails.
+      const deadline=Date.now()+10000;
+      for(;;){
+        try{nativeLease.close();break;}
+        catch(error){
+          if(error?.code!=='V012_NATIVE_LEASE_IN_FLIGHT'||Date.now()>=deadline)
+            throw error;
+          await new Promise(resolve=>setTimeout(resolve,25));
+        }
+      }
+    }
     if(nativeRoot&&!linux)fs.rmSync(nativeRoot,{recursive:true,force:true});
     if(adminDir)fs.rmSync(adminDir,{recursive:true,force:true});
     f.dispose();

@@ -45,6 +45,29 @@ function fixture(callback){
  }
 }
 const message=r=>(r.stderr||'')+(r.stdout||'');
+
+test('backend updater rejects prototype, unknown, repeated and missing CLI flags before state changes',()=>fixture(f=>{
+ const cases=[
+  ['plan','--__proto__','x'],
+  ['plan','--constructor','x'],
+  ['plan','--prototype','x'],
+  ['plan','--unknown','x'],
+  ['plan','--root',f.root,'--root',f.root],
+  ['plan','--root'],
+  ['plan','--root',''],
+  ['plan','--root',f.root,'--out',f.plan,'--out',f.plan]
+ ];
+ for(const args of cases){
+  const denied=proc(...args);
+  assert.notEqual(denied.status,0,args.join(' '));
+  assert.match(message(denied),/R16_INVALID_FLAGS/,args.join(' '));
+  assert.equal(fs.existsSync(f.plan),false);
+  assert.equal(fs.existsSync(f.backup),false);
+  assert.equal(shaFile(f.old),f.oldSha);
+  assert.equal(shaFile(f.journal),f.jobSha);
+ }
+}));
+
 test('source candidate SHA is pinned and V2 capabilities are available',()=>{
  assert.equal(shaFile(candidate),expectedCandidate);
  const c=spawnSync(process.execPath,[candidate,'capabilities'],{encoding:'utf8',timeout:5000});

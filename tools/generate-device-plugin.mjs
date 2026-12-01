@@ -13,15 +13,30 @@ function fail(message) {
 
 function parseArgs(argv) {
   const out = {};
+  const seen = new Set();
   for (let i = 0; i < argv.length; i += 1) {
-    const key = argv[i];
-    if (!key.startsWith('--')) fail('unexpected argument: ' + key);
-    const name = key.slice(2);
-    if (name === 'help') out.help = true;
-    else {
-      const value = argv[++i];
-      if (value == null || value.startsWith('--')) fail('missing value for --' + name);
-      out[name] = value;
+    const flag = argv[i];
+    if (typeof flag !== 'string' || !flag.startsWith('--')) fail('unexpected argument: ' + String(flag));
+    const name = flag.slice(2);
+    if (seen.has(name)) fail('duplicate argument: ' + flag);
+    seen.add(name);
+    if (name === 'help') { out.help = true; continue; }
+    const value = argv[++i];
+    if (typeof value !== 'string' || value.startsWith('--')) fail('missing value for --' + name);
+    // Fixed-key assignment: an untrusted flag is never an object property name.
+    switch (name) {
+      case 'template': out.template=value; break;
+      case 'output': out.output=value; break;
+      case 'zip': out.zip=value; break;
+      case 'app-id': out['app-id']=value; break;
+      case 'device-name': out['device-name']=value; break;
+      case 'profile': out.profile=value; break;
+      case 'identity-map': out['identity-map']=value; break;
+      case 'host-id': out['host-id']=value; break;
+      case 'account-id': out['account-id']=value; break;
+      case 'fingerprint': out.fingerprint=value; break;
+      case 'version': out.version=value; break;
+      default: fail('unexpected argument: ' + flag);
     }
   }
   return out;

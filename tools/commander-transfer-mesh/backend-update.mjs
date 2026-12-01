@@ -12,13 +12,44 @@ const sha=(buffer)=>crypto.createHash('sha256').update(buffer).digest('hex');
 const shaFile=(file)=>sha(fs.readFileSync(file));
 const validSHA=(s)=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
 const getArgs=(args)=>{
- const out={};
+ const out=Object.create(null);
+ if(args.length%2!==0)fail('INVALID_FLAGS');
  for(let i=0;i<args.length;i+=2){
-  if(!/^--[a-z][a-z-]*$/.test(args[i])||!args[i+1]||out[args[i].slice(2)]!==undefined)fail('INVALID_FLAGS');
-  out[args[i].slice(2)]=args[i+1];
+  const flag=args[i],value=args[i+1];
+  if(typeof flag!=='string'||typeof value!=='string'||!value
+    ||!/^--[a-z][a-z-]*$/.test(flag))fail('INVALID_FLAGS');
+  // CLI text is not an object key; only these exact flags are admissible.
+  switch(flag){
+   case '--root':
+    if(out.root!==undefined)fail('INVALID_FLAGS');
+    out.root=value;break;
+   case '--candidate':
+    if(out.candidate!==undefined)fail('INVALID_FLAGS');
+    out.candidate=value;break;
+   case '--backup':
+    if(out.backup!==undefined)fail('INVALID_FLAGS');
+    out.backup=value;break;
+   case '--out':
+    if(out.out!==undefined)fail('INVALID_FLAGS');
+    out.out=value;break;
+   case '--old-sha':
+    if(out['old-sha']!==undefined)fail('INVALID_FLAGS');
+    out['old-sha']=value;break;
+   case '--new-sha':
+    if(out['new-sha']!==undefined)fail('INVALID_FLAGS');
+    out['new-sha']=value;break;
+   case '--plan':
+    if(out.plan!==undefined)fail('INVALID_FLAGS');
+    out.plan=value;break;
+   case '--sha':
+    if(out.sha!==undefined)fail('INVALID_FLAGS');
+    out.sha=value;break;
+   default:fail('INVALID_FLAGS');
+  }
  }
  return out;
 };
+
 function requireAbsolute(p){
  if(typeof p!=='string'||!path.isAbsolute(p)||p.includes('\0'))fail('ABSOLUTE_PATH_REQUIRED');
  return path.resolve(p);
