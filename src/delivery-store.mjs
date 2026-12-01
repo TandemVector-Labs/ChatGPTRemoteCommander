@@ -103,6 +103,20 @@ function regular(target) {
   if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1) fail('DELIVERY_STATE_ALIAS');
   return stat;
 }
+// Security-sensitive reads must retain the full 64-bit filesystem identity.
+// Number-based ino/dev and millisecond timestamps can alias on Windows NTFS
+// and miss a same-content file replacement between the path/FD checks.
+function regularPinned(target) {
+  noLinks(target);
+  const stat = fs.lstatSync(target, {bigint:true});
+  if (!stat.isFile() || stat.isSymbolicLink() || stat.nlink !== 1n) fail('DELIVERY_STATE_ALIAS');
+  return stat;
+}
+function samePinned(a,b) {
+  return a.isFile() && a.nlink === 1n && a.dev === b.dev && a.ino === b.ino
+    && a.size === b.size && a.mode === b.mode
+    && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
 // Validate the open descriptor and the current pathname before returning bytes.
 // A separate lstat + readFile(path) can follow a substituted file or FIFO.
 function readPinnedArtifactFile(target, maxBytes, {allowMissing = false} = {}) {
@@ -114,20 +128,18 @@ function readPinnedArtifactFile(target, maxBytes, {allowMissing = false} = {}) {
       if(allowMissing&&error?.code==='ENOENT')return null;
       throw error;
     }
-    const opened=fs.fstatSync(fd),first=regular(target);
-    const same=(a,b)=>a.isFile()&&a.nlink===1&&a.dev===b.dev&&a.ino===b.ino
-      &&a.size===b.size&&a.mode===b.mode&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
-    if(!Number.isSafeInteger(opened.size)||opened.size<1||opened.size>maxBytes
-      ||!same(opened,first))fail('DELIVERY_ARTIFACT_CHANGED');
-    const bytes=Buffer.alloc(opened.size);
+    const opened=fs.fstatSync(fd,{bigint:true}),first=regularPinned(target);
+    if(opened.size<1n||opened.size>BigInt(maxBytes)||!samePinned(opened,first))
+      fail('DELIVERY_ARTIFACT_CHANGED');
+    const bytes=Buffer.alloc(Number(opened.size));
     let offset=0;
     while(offset<bytes.length){
       const count=fs.readSync(fd,bytes,offset,bytes.length-offset,offset);
       if(!count)break;
       offset+=count;
     }
-    const after=fs.fstatSync(fd),current=regular(target);
-    if(offset!==bytes.length||!same(after,opened)||!same(current,opened))
+    const after=fs.fstatSync(fd,{bigint:true}),current=regularPinned(target);
+    if(offset!==bytes.length||!samePinned(after,opened)||!samePinned(current,opened))
       fail('DELIVERY_ARTIFACT_CHANGED');
     return bytes;
   }catch(error){
@@ -405,15 +417,14 @@ export class DeliveryStore {
     }
     if (fd !== undefined) {
       try {
-        const opened = fs.fstatSync(fd), before = regular(targets.plain);
-        const same=(a,b)=>a.isFile()&&a.nlink===1&&a.dev===b.dev&&a.ino===b.ino
-          &&a.size===b.size&&a.mode===b.mode&&a.mtimeMs===b.mtimeMs&&a.ctimeMs===b.ctimeMs;
-        if(!same(opened,before))fail('DELIVERY_STATE_ALIAS');
-        if(opened.size!==ref.bytes)fail('DELIVERY_ARTIFACT_CHANGED');
+        const opened = fs.fstatSync(fd,{bigint:true}), before = regularPinned(targets.plain);
+        if(!samePinned(opened,before))fail('DELIVERY_STATE_ALIAS');
+        if(opened.size!==BigInt(ref.bytes))fail('DELIVERY_ARTIFACT_CHANGED');
         const length = Math.min(maxBytes, Math.max(0, ref.bytes - offset)), chunk = Buffer.alloc(length);
         const count = length ? fs.readSync(fd, chunk, 0, length, offset) : 0;
-        const after = fs.fstatSync(fd), current = regular(targets.plain);
-        if (count !== length || after.size !== ref.bytes || !same(after,opened)||!same(current,after))
+        const after = fs.fstatSync(fd,{bigint:true}), current = regularPinned(targets.plain);
+        if (count !== length || after.size !== BigInt(ref.bytes)
+          || !samePinned(after,opened) || !samePinned(current,after))
           fail('DELIVERY_ARTIFACT_CHANGED');
         return {
           deliveryId, artifactId: ref.id, sha256: ref.sha256, bytes: ref.bytes, offset,

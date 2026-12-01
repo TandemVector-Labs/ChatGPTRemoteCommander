@@ -147,6 +147,41 @@ test('archived delivery rejects same-content regular-file swap after lstat',()=>
   }finally{fs.lstatSync=nativeLstat;}
  }finally{store.close();f.dispose();}
 });
+// Preserve the full BigInt device/inode and nanosecond identity across both
+// pathname and descriptor reads; a same-content copy is NOT the same file.
+test('plain delivery rejects same-content regular-file swap after lstat',()=>{
+ const f=fixture(),store=f.open();
+ const nativeLstat=fs.lstatSync;
+ try {
+  const result={type:'completed',privateData:'artifact-in-private-storage'};
+  const ref=store.writeArtifact(result);
+  const item=store.publish({eventKey:'tool:swap-test:final',correlationId:'chat-swap',
+    source:'tool',sourceId:'swap-test',kind:'COMPLETED',artifact:ref});
+  const plain=store.artifactPaths(ref.id).plain;
+  let hits=0;
+  try {
+   fs.lstatSync=function(target,...options){
+    const st=nativeLstat.call(fs,target,...options);
+    if(target===plain&&++hits===2){
+     fs.renameSync(plain,plain+'.original');
+     fs.copyFileSync(plain+'.original',plain);
+    }
+    return st;
+   };
+   assert.throws(()=>store.readArtifact({deliveryId:item.deliveryId,correlationId:'chat-swap'}),
+     /DELIVERY_(?:STATE_ALIAS|ARTIFACT_CHANGED)/);
+   assert.ok(hits>=2);
+  }finally{fs.lstatSync=nativeLstat;}
+ }finally{store.close();f.dispose();}
+});
+test('delivery descriptor/path identity uses full 64-bit inode and nanosecond timestamps',()=>{
+ const source=fs.readFileSync(new URL('../src/delivery-store.mjs',import.meta.url),'utf8');
+ assert.match(source,/fs\.lstatSync\(target, \{bigint:true\}\)/);
+ assert.equal((source.match(/fs\.fstatSync\(fd,\{bigint:true\}\)/g)||[]).length,4);
+ assert.match(source,/a\.ino === b\.ino/);
+ assert.match(source,/a\.mtimeNs === b\.mtimeNs && a\.ctimeNs === b\.ctimeNs/);
+ assert.doesNotMatch(source,/a\.mtimeMs===b\.mtimeMs/);
+});
 test('request reservation deduplicates exact lost acknowledgement and conflicts changed input',()=>{
   const f=fixture(); const store=f.open();
   try{
