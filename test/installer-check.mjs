@@ -432,8 +432,11 @@ if(process.platform==='win32'||process.platform==='linux'){
   "if($x.sha256 -cne '15733229f9d24a1f152926ec7fe0ecde91060df53f260eef24ddcb24767237c5' -or $a.sha256 -cne 'b555638f744df9764d11973ea674ed3781605f89b3bed54c4e043af841af25b4'){exit 74}",
   "$rejected=$false;try{Get-NodeMsiTarget x86|Out-Null}catch{$rejected=$true};if(-not $rejected){exit 75}"
  ].join('; ');
- const result=spawnSync(process.platform==='win32'?'pwsh.exe':'pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:12000,windowsHide:true});
+ // A hosted Linux runner can cold-start PowerShell AST parsing beyond 12s under CI load;
+ // preserve bounded real execution and every MSI signature/pin assertion.
+ const result=spawnSync(process.platform==='win32'?'pwsh.exe':'pwsh',['-NoProfile','-NonInteractive','-Command',ps],{encoding:'utf8',timeout:45000,windowsHide:true});
  if(result.error?.code==='ENOENT'&&process.platform==='linux')console.log('WINDOWS_NODE_MSI_PREDICATE_SKIP_NO_PWSH');
+ else if(result.error?.code==='ETIMEDOUT')throw new Error('Windows Node MSI target predicate exceeded bounded 45s');
  else if(result.status!==0)throw new Error('Windows Node MSI target predicate failed: '+result.stderr);
  else console.log('WINDOWS_NODE_MSI_PREDICATE_PASS');
 }
