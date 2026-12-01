@@ -97,6 +97,48 @@ linuxOnlyTest('native DEB permission inspector rejects alias ancestry without re
 });
 
 
+
+linuxOnlyTest('native pinned Node downloader retries only expired 618 and preserves exact source scope',()=>{
+  const begin=source.indexOf('download_pinned_node() {');
+  const end=source.indexOf('\ndownload_pinned_node "$BASE/SHASUMS256.txt"',begin);
+  assert.ok(begin>=0&&end>begin,'source-pinned CDN helper must exist');
+  const helper=source.slice(begin,end);
+  assert.match(source,/NODE_OFFICIAL_MANIFEST_PIN_MISMATCH/);
+  assert.match(source,/NODE_RUNTIME_SHA_MISMATCH/);
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc012-pinned-node-cdn-'));
+  try{
+    const bin=path.join(tmp,'bin');
+    fs.mkdirSync(bin);
+    const curl=path.join(bin,'curl');
+    fs.writeFileSync(curl,"#!/bin/sh\nn=0\ntest -f \"$RC_COUNTER\" && n=\"$(cat \"$RC_COUNTER\")\"\nn=$((n+1))\nprintf %s \"$n\" > \"$RC_COUNTER\"\ndest=''\nwhile test \"$#\" -gt 0; do\n  if test \"$1\" = --output; then dest=\"$2\"; shift 2; else shift; fi\ndone\nif { test \"$RC_MODE\" = one618 && test \"$n\" = 1; } || test \"$RC_MODE\" = always618; then printf 618; exit 22; fi\nif test \"$RC_MODE\" = always403; then printf 403; exit 22; fi\nprintf fixture > \"$dest\"\nprintf 200\n",{mode:0o755});
+    const counter=path.join(tmp,'count'),output=path.join(tmp,'artifact');
+    const base='https://nodejs.org/dist/v26.14.0';
+    const prelude=['set -euo pipefail','BASE='+base,
+      'NODE_ASSET=node-v26.14.0-linux-x64.tar.xz',helper];
+    const run=(mode,url)=>spawnSync('bash',['-c',[...prelude,
+      'download_pinned_node '+url+' "$RC_OUTPUT" 3'].join('\n')],{
+      encoding:'utf8',timeout:6000,
+      env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,
+        RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output}
+    });
+    for(const [mode,status,attempts] of [
+      ['one618',0,2],['always618',8,3],['always403',8,1]
+    ]){
+      fs.rmSync(counter,{force:true});fs.rmSync(output,{force:true});
+      const r=run(mode,'"$BASE/SHASUMS256.txt"');
+      assert.equal(r.status,status,mode+': '+r.stderr);
+      assert.equal(Number(fs.readFileSync(counter,'utf8')),attempts,mode);
+      if(mode==='one618')assert.equal(fs.readFileSync(output,'utf8'),'fixture');
+      else assert.equal(fs.existsSync(output),false);
+    }
+    fs.rmSync(counter,{force:true});fs.rmSync(output,{force:true});
+    const denied=run('one618','https://evil.invalid/replaced');
+    assert.equal(denied.status,8);
+    assert.equal(fs.existsSync(counter),false);
+    assert.equal(fs.existsSync(output),false);
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
 linuxOnlyTest('one native Linux package installs one dpkg-owned code root shared by all owner profiles',()=>{
   assert.equal(spawnSync('bash',['-n',builderPath]).status,0);
   assert.match(source,/dpkg-deb --root-owner-group --build/);

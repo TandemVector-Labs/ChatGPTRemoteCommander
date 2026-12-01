@@ -73,6 +73,29 @@ function Write-CuaMetadata {
     if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
   }
 }
+# Refresh only a failed short-lived GitHub Release redirect. Every returned byte
+# still passes the pinned SHA256SUMS, archive and executable hash gates below.
+# Never retry checksum/signature failures, arbitrary HTTP errors, or a new host.
+function Invoke-CuaPinnedReleaseDownload([string]$Uri, [string]$OutFile) {
+  for($attempt=0;$attempt -lt 3;$attempt++) {
+    $requestUri = $Uri
+    if($attempt -gt 0) { $requestUri = $Uri + '?rc012_asset_retry=' + [guid]::NewGuid().ToString('N') }
+    try {
+      Invoke-WebRequest -Uri $requestUri -OutFile $OutFile -TimeoutSec 180 -ErrorAction Stop
+      return
+    } catch {
+      $status = $null
+      if ($_.Exception.PSObject.Properties['Response'] -and $_.Exception.Response) {
+        try { $status = [int]$_.Exception.Response.StatusCode } catch {}
+      }
+      if ($null -eq $status -and $_.Exception.PSObject.Properties['StatusCode']) {
+        try { $status = [int]$_.Exception.StatusCode } catch {}
+      }
+      if ($status -ne 618 -or $attempt -eq 2) { throw }
+    }
+  }
+}
+
 if ($SelfTest) {
   [ordered]@{ok=$true;version=$version;releaseTag=$releaseTag;asset=$asset;assetSha256=$assetSha;binarySha256=$binarySha;target=$finalDir} | ConvertTo-Json -Compress
   exit 0
@@ -107,13 +130,13 @@ try {
   New-Item -ItemType Directory -Path $download,$extract | Out-Null
   $base = "https://github.com/trycua/cua/releases/download/$releaseTag"
   $sums = Join-Path $download 'SHA256SUMS'
-  Invoke-WebRequest -Uri "$base/SHA256SUMS" -OutFile $sums -TimeoutSec 180
+  Invoke-CuaPinnedReleaseDownload -Uri "$base/SHA256SUMS" -OutFile $sums
   $sumsHash = (Get-FileHash -LiteralPath $sums -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($sumsHash -cne ([string]$pin.sha256sumsSha256).ToLowerInvariant()) { throw 'CUA_DRIVER_SHA256SUMS_PIN_MISMATCH' }
   $line = Get-Content -LiteralPath $sums | Where-Object { $_ -match ('^[a-fA-F0-9]{64}\s+\*?' + [regex]::Escape($asset) + '$') } | Select-Object -First 1
   if (-not $line -or (($line -split '\s+')[0]).ToLowerInvariant() -cne $assetSha) { throw 'CUA_DRIVER_RELEASE_ASSET_PIN_MISMATCH' }
   $zip = Join-Path $download $asset
-  Invoke-WebRequest -Uri "$base/$asset" -OutFile $zip -TimeoutSec 180
+  Invoke-CuaPinnedReleaseDownload -Uri "$base/$asset" -OutFile $zip
   $zipHash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($zipHash -cne $assetSha) { throw 'CUA_DRIVER_ASSET_SHA_MISMATCH' }
   Expand-Archive -LiteralPath $zip -DestinationPath $extract

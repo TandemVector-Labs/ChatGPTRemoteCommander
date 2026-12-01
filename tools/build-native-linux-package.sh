@@ -113,14 +113,33 @@ for rel in \
   }
 done
 BASE="https://nodejs.org/dist/v$NODE_VERSION"
-curl --fail --silent --show-error --location --retry 2 \
-  --connect-timeout 6 --max-time 75 "$BASE/SHASUMS256.txt" -o "$STAGE/SHASUMS256.txt"
+# Refresh an expired signed CDN redirect only for HTTP 618. The origin,
+# immutable Node version and SHA256 manifest/archive pins remain unchanged.
+download_pinned_node() {
+  local url="$1" dest="$2" seconds="$3" attempt status
+  case "$url" in
+    "$BASE/SHASUMS256.txt"|"$BASE/$NODE_ASSET") ;;
+    *) echo 'NODE_PINNED_DOWNLOAD_URL_DENIED' >&2; return 8 ;;
+  esac
+  for attempt in 1 2 3; do
+    if status="$(curl --fail --silent --show-error --location --retry 2 \
+      --connect-timeout 6 --max-time "$seconds" --write-out '%{http_code}' \
+      --output "$dest" "$url")"; then
+      [[ "$status" == 200 ]] || { echo NODE_DOWNLOAD_STATUS_UNEXPECTED >&2; return 8; }
+      return 0
+    fi
+    if [[ "$status" != 618 || "$attempt" -eq 3 ]]; then
+      echo 'NODE_PINNED_DOWNLOAD_FAILED' >&2; return 8
+    fi
+    rm -f -- "$dest"
+  done
+}
+download_pinned_node "$BASE/SHASUMS256.txt" "$STAGE/SHASUMS256.txt" 75
 actual_manifest_line="$(grep -E "^[a-f0-9]{64}  $NODE_ASSET$" "$STAGE/SHASUMS256.txt")"
 test "$actual_manifest_line" = "$NODE_SHA256  $NODE_ASSET" || {
   echo 'NODE_OFFICIAL_MANIFEST_PIN_MISMATCH' >&2; exit 6;
 }
-curl --fail --silent --show-error --location --retry 2 \
-  --connect-timeout 6 --max-time 180 "$BASE/$NODE_ASSET" -o "$STAGE/$NODE_ASSET"
+download_pinned_node "$BASE/$NODE_ASSET" "$STAGE/$NODE_ASSET" 180
 printf '%s  %s\n' "$NODE_SHA256" "$STAGE/$NODE_ASSET" | sha256sum -c --status || {
   echo 'NODE_RUNTIME_SHA_MISMATCH' >&2; exit 7;
 }
