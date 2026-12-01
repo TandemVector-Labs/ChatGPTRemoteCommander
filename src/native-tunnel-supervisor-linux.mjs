@@ -110,12 +110,29 @@ function trustedDir(dir){
     ||(st.mode&0o077)!==0)throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
 }
 function nativeStateDir(){
-  const root=path.join(os.homedir(),'.local','state','chatgpt-remote-commander');
-  fs.mkdirSync(root,{recursive:true,mode:0o700});
-  const dir=path.join(root,'native-tunnel-watchdog');
-  fs.mkdirSync(dir,{mode:0o700,recursive:true});
-  trustedDir(dir);
-  return dir;
+  // Validate existing ancestors before any mkdir. A symlinked HOME, .local or
+  // state ancestor must not redirect owner watchdog files to another root.
+  const home=os.homedir();
+  if(!path.isAbsolute(home)||path.resolve(home)!==home)
+    throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
+  let cursor=path.parse(home).root;
+  const components=home.slice(cursor.length).split(path.sep).filter(Boolean);
+  for(const name of components){
+    cursor=path.join(cursor,name);
+    const st=fs.lstatSync(cursor);
+    if(!st.isDirectory()||st.isSymbolicLink())
+      throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
+  }
+  for(const name of ['.local','state','chatgpt-remote-commander','native-tunnel-watchdog']){
+    cursor=path.join(cursor,name);
+    try{fs.mkdirSync(cursor,{mode:0o700});}
+    catch(e){if(e.code!=='EEXIST')throw e;}
+    const st=fs.lstatSync(cursor);
+    if(!st.isDirectory()||st.isSymbolicLink())
+      throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
+  }
+  trustedDir(cursor);
+  return cursor;
 }
 function readState(dir){
   try{
@@ -258,6 +275,17 @@ export async function nativeRecoveryCheck({
     return true;
   }finally{unlock();}
 }
+export function nativeTunnelChildEnvironment(apiKey,source=process.env){
+  if(typeof apiKey!=='string'||!apiKey.trim())
+    throw Error('NATIVE_TUNNEL_CREDENTIAL_EMPTY');
+  // Environment names can be case-insensitive on Windows and are untrusted
+  // local values on Linux. Only this verified credential may reach the child.
+  const env=Object.fromEntries(Object.entries(source).filter(([name])=>
+    !['OPENAI_API_KEY','CONTROL_PLANE_API_KEY'].includes(name.toUpperCase())));
+  env.CONTROL_PLANE_API_KEY=apiKey;
+  return env;
+}
+
 export async function runNativeSupervisor(profile,configDir,credentialDir){
   if(!PROFILE.test(profile)||!path.isAbsolute(configDir)
     ||typeof credentialDir!=='string'||!path.isAbsolute(credentialDir))
@@ -270,8 +298,7 @@ export async function runNativeSupervisor(profile,configDir,credentialDir){
   if(!st.isFile()||st.isSymbolicLink())throw Error('NATIVE_TUNNEL_CREDENTIAL_INVALID');
   const apiKey=readPinnedFileSync(secret,65536,st,'NATIVE_TUNNEL_CREDENTIAL_INVALID').toString('utf8').trim();
   if(!apiKey)throw Error('NATIVE_TUNNEL_CREDENTIAL_EMPTY');
-  const env={...process.env,CONTROL_PLANE_API_KEY:apiKey};
-  delete env.OPENAI_API_KEY;
+  const env=nativeTunnelChildEnvironment(apiKey);
   const child=spawn(path.join(base,'tunnel','tunnel-client'),[
     'run','--profile',profile,'--profile-dir',configDir,'--log.file','stdout'
   ],{env,stdio:'inherit'});
