@@ -145,3 +145,29 @@ test('Linux disposable canary retries only signed APT metadata and fails closed'
  assert.ok(body.indexOf('catalog_ready=0') < body.indexOf('DEBIAN_FRONTEND=noninteractive apt-get'));
  assert.ok(body.indexOf('test "$catalog_ready" = 1') < body.indexOf('DEBIAN_FRONTEND=noninteractive apt-get'));
 });
+
+// Regression for GH-hosted Docker runner filesystems: the checkout can be
+// inaccessible within Docker even when RUNNER_TEMP bind mounts are available.
+// Source bytes come only from the verified exact-commit tree, never ambient
+// checkout after a TOCTOU or a network repository. Missing bind source fails.
+test('Linux hosted Docker stage sources only exact SHA verified installer blobs',()=>{
+ const source=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ const hostStart=source.indexOf('      - name: Prepare exact offline source for private Linux server canary');
+ const dockerStart=source.indexOf('      - name: Exercise Linux bootstrap in clean Ubuntu container');
+ assert.ok(hostStart>0 && dockerStart>hostStart);
+ const host=source.slice(hostStart,dockerStart),docker=source.slice(dockerStart);
+ assert.match(host,/git --git-dir="\$bare" fsck --strict --no-reflogs --no-progress/);
+ assert.match(host,/stage="\$RUNNER_TEMP\/rc012-server-canary-pinned-src"/);
+ assert.match(host,/install -d -m 700 "\$stage"/);
+ assert.match(host,/for file in server-install-linux\.sh package\.json; do/);
+ assert.match(host,/git -C "\$GITHUB_WORKSPACE" show "\$sha:\$file" > "\$stage\/\$file"/);
+ assert.match(host,/test "\$\(git hash-object "\$stage\/\$file"\)" = "\$\(git -C "\$GITHUB_WORKSPACE" rev-parse "\$sha:\$file"\)"/);
+ assert.match(host,/printf 'RC_CI_STAGE_SOURCE=%s\\n'/);
+ assert.match(docker,/--mount "type=bind,source=\$RC_CI_STAGE_SOURCE,target=\/src,readonly"/);
+ assert.doesNotMatch(docker,/-v "\$GITHUB_WORKSPACE:\/src:ro"/);
+ assert.match(docker,/test -f \/src\/server-install-linux\.sh && test -r \/src\/server-install-linux\.sh/);
+ assert.match(docker,/test -f \/src\/package\.json && test -r \/src\/package\.json/);
+ assert.ok(docker.indexOf('test -f /src/server-install-linux.sh')<docker.indexOf('apt-get -o Acquire::Retries'));
+ assert.match(docker,/-v "\$RC_CI_BARE_SOURCE:\/rc012-ci-source\.git:ro"/);
+ assert.doesNotMatch(docker,/RC_GITHUB_API_TOKEN|GIT_SSL_NO_VERIFY|AllowInsecureRepositories/);
+});
