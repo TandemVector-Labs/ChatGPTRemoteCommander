@@ -32,7 +32,22 @@ def assert_owner_pid(pid):
     try:
         root_fd = os.open("/proc", directory_flags)
         try:
-            process_fd = os.open(str(pid), directory_flags | os.O_NONBLOCK,
+            # Never pass a caller-derived PID string into a file-system API.
+            # Select the existing numeric name supplied by the kernel's pinned
+            # procfs directory and compare its integer identity to the PID.
+            # The directory entry is still opened with O_NOFOLLOW relative to
+            # that exact FD, preventing a path or symlink redirection.
+            process_name = None
+            with os.scandir(root_fd) as entries:
+                for entry in entries:
+                    name = entry.name
+                    if (name.isascii() and name.isdecimal() and len(name) <= 10
+                            and int(name) == pid):
+                        process_name = name
+                        break
+            if process_name is None:
+                fail("OWNER_PID_UNAVAILABLE")
+            process_fd = os.open(process_name, directory_flags | os.O_NONBLOCK,
                                  dir_fd=root_fd)
             try:
                 process_uid = os.fstat(process_fd).st_uid

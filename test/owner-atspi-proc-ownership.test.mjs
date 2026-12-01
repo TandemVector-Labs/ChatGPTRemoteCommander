@@ -2,9 +2,19 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import fs from 'node:fs';
 
 const source=fileURLToPath(new URL('../tools/owner-atspi-semantic.py',import.meta.url));
 
+test('AT-SPI proc PID path comes only from kernel-enumerated directory names',()=>{
+ const code=fs.readFileSync(source,'utf8');
+ assert.match(code,/with os\.scandir\(root_fd\) as entries:/);
+ assert.match(code,/process_name = name/);
+ assert.match(code,/os\.open\(process_name, directory_flags \| os\.O_NONBLOCK,/);
+ assert.doesNotMatch(code,/os\.open\(str\(pid\)/);
+ assert.match(code,/entry\.name/);
+ assert.match(code,/int\(name\) == pid/);
+});
 test('AT-SPI owner PID is admitted only via pinned no-follow procfs directory',{
   skip:process.platform!=='linux'
 },()=>{
