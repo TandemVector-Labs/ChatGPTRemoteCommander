@@ -48,8 +48,29 @@ def list_owned(root: Path):
     return sorted(set(found))
 
 
-def sha(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+def validated_sandbox(raw_root: str, raw_temp: str) -> Path:
+    """Restrict CI process cleanup to one exact existing rollback sandbox.
+
+    CLI/env paths are identity claims, never permission to select another
+    directory. Reject aliases and traversal before any /proc enumeration.
+    """
+    if not raw_root or not raw_temp or not os.path.isabs(raw_root) or not os.path.isabs(raw_temp):
+        raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+    if ".." in Path(raw_root).parts or ".." in Path(raw_temp).parts:
+        raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+    requested = os.path.normpath(raw_root)
+    temp = os.path.normpath(raw_temp)
+    expected = os.path.join(temp, "remote-commander-rollback-r170")
+    if requested != expected:
+        raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+    try:
+        if os.path.realpath(temp) != temp or os.path.realpath(expected) != expected:
+            raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+        if not os.path.isdir(temp) or not os.path.isdir(expected):
+            raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+    except (OSError, ValueError):
+        raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE") from None
+    return Path(expected)
 
 
 def main():
@@ -66,16 +87,38 @@ def main():
             assert matches(r, str(r / "release"), b"node\0src/stable-router.mjs\0")
             assert not matches(r, "/home/user/private", b"node\0src/stable-router.mjs\0")
             assert not matches(r, str(r / "release"), b"python3\0src/server-v0.3.mjs\0")
+            sandbox = r / "remote-commander-rollback-r170"
+            sandbox.mkdir()
+            assert validated_sandbox(str(sandbox), str(r)) == sandbox
+            alias = r / "other-alias"
+            alias.symlink_to(sandbox, target_is_directory=True)
+            rejected = [(str(alias), str(r)),
+                        (str(sandbox / ".." / sandbox.name), str(r)),
+                        (str(sandbox), str(r / "release")),
+                        ("relative/path", str(r)),
+                        (str(sandbox), "relative/temp")]
+            for candidate, tmp_root in rejected:
+                try:
+                    validated_sandbox(candidate, tmp_root)
+                except SystemExit as exc:
+                    assert str(exc) == "R172_SANDBOX_IDENTITY_FAILURE"
+                else:
+                    raise AssertionError("unsafe R172 sandbox identity accepted")
+            sandbox.rmdir()
+            sandbox.symlink_to(r / "release", target_is_directory=True)
+            try:
+                validated_sandbox(str(sandbox), str(r))
+            except SystemExit as exc:
+                assert str(exc) == "R172_SANDBOX_IDENTITY_FAILURE"
+            else:
+                raise AssertionError("symlinked R172 sandbox accepted")
         print("R172_IDENTITY_PURE_TEST_PASS")
         return
     if os.getenv("CI") != "true" or not os.getenv("RUNNER_TEMP") or not os.getenv("GITHUB_WORKSPACE"):
         raise SystemExit("R172_CI_ONLY")
     if not args.root:
         raise SystemExit("R172_ROOT_REQUIRED")
-    sandbox = Path(args.root).resolve(strict=True)
-    temp = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True)
-    if sandbox != temp / "remote-commander-rollback-r170":
-        raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+    sandbox = validated_sandbox(args.root, os.environ["RUNNER_TEMP"])
     receipt = sandbox / "CLEANUP_R172.json"
     if receipt.exists():
         raise SystemExit("R172_NO_BLIND_REWRITE")
@@ -102,10 +145,23 @@ def main():
         "ownedBefore": before, "ownedAfter": after, "cleanupUsed": bool(before),
         "externalNodeProcessesTouched": False, "root": str(sandbox)
     }
-    with receipt.open("x", encoding="utf-8") as output:
-        json.dump(record, output, indent=2)
-        output.write("\n")
-    print("R172_CLEANUP_STATUS=" + record["status"] + " receiptSha=" + sha(receipt))
+    # The receipt is exclusive and attached to the checked directory inode,
+    # never reopened through an untrusted process-environment pathname.
+    payload = (json.dumps(record, indent=2) + "\n").encode("utf-8")
+    directory_fd = os.open(sandbox, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        opened = os.fstat(directory_fd)
+        current = os.stat(sandbox, follow_symlinks=False)
+        if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
+            raise SystemExit("R172_SANDBOX_IDENTITY_FAILURE")
+        fd = os.open("CLEANUP_R172.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=directory_fd)
+        with os.fdopen(fd, "wb") as output:
+            output.write(payload)
+    finally:
+        os.close(directory_fd)
+    print("R172_CLEANUP_STATUS=" + record["status"] + " receiptSha="
+          + hashlib.sha256(payload).hexdigest())
     if after:
         raise SystemExit(78)
 
