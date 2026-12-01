@@ -23,9 +23,16 @@ export function isTransientNativeWitnessFailure(error){
 }
 
 function privateOwnerPath(file,uid,kind,max=8192){
-  if(typeof file!=='string'||!path.isAbsolute(file)||file.includes('\0'))
+  if(typeof file!=='string'||!path.isAbsolute(file)||file.includes('\0')
+    ||path.resolve(file)!==file)
     fail('RC012_NATIVE_WITNESS_PATH_INVALID');
   const dir=path.dirname(file);
+  // The leaf may appear ordinary even through a symlinked ancestor. Require
+  // the exact selected parent to be canonical before any socket/key access.
+  try{
+    if(fs.realpathSync.native(dir)!==dir)
+      fail('RC012_NATIVE_WITNESS_DIRECTORY_UNSAFE');
+  }catch{fail('RC012_NATIVE_WITNESS_DIRECTORY_UNSAFE');}
   // Resolve the leaf through the opened directory and compare both identities
   // with their current links before returning any bytes.
   let dirFd,fileFd,data;
@@ -39,6 +46,10 @@ function privateOwnerPath(file,uid,kind,max=8192){
       throw error;
     }
     const pinnedDir=fs.fstatSync(dirFd,{bigint:true});
+    // Bind the opened directory itself to the canonical path. A rename or
+    // symlink switch between preflight and open must not redirect key reads.
+    if(fs.realpathSync.native('/proc/self/fd/'+dirFd)!==dir)
+      fail('RC012_NATIVE_WITNESS_DIRECTORY_UNSAFE');
     const folder=fs.lstatSync(dir,{bigint:true});
     if(!folder.isDirectory()||folder.isSymbolicLink()||!pinnedDir.isDirectory()
       ||pinnedDir.dev!==folder.dev||pinnedDir.ino!==folder.ino
@@ -68,6 +79,8 @@ function privateOwnerPath(file,uid,kind,max=8192){
     }
     const after=fs.fstatSync(fileFd),leafNow=fs.lstatSync(file);
     const dirNow=fs.lstatSync(dir,{bigint:true});
+    if(fs.realpathSync.native('/proc/self/fd/'+dirFd)!==dir)
+      fail('RC012_NATIVE_WITNESS_PATH_CHANGED');
     if(!leafNow.isFile()||leafNow.isSymbolicLink()||leafNow.nlink!==1
       ||leafNow.dev!==opened.dev||leafNow.ino!==opened.ino
       ||after.dev!==opened.dev||after.ino!==opened.ino
