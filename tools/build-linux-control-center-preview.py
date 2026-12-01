@@ -115,20 +115,51 @@ def pack(output: Path):
         f"{hashlib.sha256(raw).hexdigest()}  {name}\n"
         for name, raw in sorted(entries.items())
     ).encode("utf-8")
-    if output.is_symlink() or output.exists():
-        raise ValueError("OUTPUT_EXISTS_OR_IS_SYMLINK")
-    if not output.parent.is_dir() or output.parent.is_symlink():
+    # Pin every ancestor to a directory descriptor, never following an alias.
+    # A single open(parent, O_NOFOLLOW) is insufficient when a parent of parent
+    # is replaced before the final open. All ZIP mutations remain beneath the
+    # last opened descriptor even if an attacker later renames a directory.
+    parent = output.parent
+    if not parent.is_absolute() or '..' in parent.parts:
         raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK")
-    with zipfile.ZipFile(output, "x", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as dest:
-        for name, raw in sorted(entries.items()):
-            info = zipfile.ZipInfo(prefix + name, date_time=timestamp)
-            info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (0o755 if name.endswith(".sh") else 0o644) << 16
-            info.create_system = 3
-            dest.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    try:
+        dir_fd = os.open(parent.anchor, dir_flags)
+        for component in parent.parts[1:]:
+            try:
+                next_fd = os.open(component, dir_flags, dir_fd=dir_fd)
+            finally:
+                os.close(dir_fd)
+            dir_fd = next_fd
+    except OSError as exc:
+        raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK") from exc
+    try:
+        opened = os.fstat(dir_fd)
+        current = os.stat(parent, follow_symlinks=False)
+        if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
+            raise ValueError("OUTPUT_DIRECTORY_CHANGED")
+        if output.is_symlink() or output.exists():
+            raise ValueError("OUTPUT_EXISTS_OR_IS_SYMLINK")
+        output_fd = os.open(output.name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                            0o600, dir_fd=dir_fd)
+        with os.fdopen(output_fd, "w+b") as stream:
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED,
+                                 compresslevel=9) as dest:
+                for name, raw in sorted(entries.items()):
+                    info = zipfile.ZipInfo(prefix + name, date_time=timestamp)
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    info.external_attr = (0o755 if name.endswith(".sh") else 0o644) << 16
+                    info.create_system = 3
+                    dest.writestr(info, raw, compress_type=zipfile.ZIP_DEFLATED,
+                                  compresslevel=9)
+            stream.flush()
+            stream.seek(0)
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    finally:
+        os.close(dir_fd)
     print(
         f"LINUX_CONTROL_CENTER_QA_BUNDLE_PASS version={version} commit={commit}"
-        f" members={len(entries)} sha256={hashlib.sha256(output.read_bytes()).hexdigest()}"
+        f" members={len(entries)} sha256={digest}"
     )
 
 
