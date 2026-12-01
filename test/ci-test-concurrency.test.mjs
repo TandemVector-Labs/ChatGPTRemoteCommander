@@ -618,7 +618,7 @@ test('concurrency smoke reserves an OS-assigned port per run with unique owned r
  const src=read('test/concurrency-smoke.mjs');
  assert.match(src,/reservation\.listen\(0,'127\.0\.0\.1',resolve\)/);
  assert.match(src,/const instanceId = randomUUID\(\);/);
- assert.match(src,/const tempRoot = await mkdtemp\(path\.join\(tmpdir\(\), 'rc-concurrency-smoke-'\)\);/);
+ assert.match(src,/const tempRoot = realpathSync\.native\(await mkdtemp\(path\.join\(tmpdir\(\), 'rc-concurrency-smoke-'\)\)\);/);
  assert.match(src,/const root = path\.join\(tempRoot, 'root-' \+ instanceId\);/);
  assert.match(src,/const isolatedApp = path\.join\(tempRoot, 'app-' \+ instanceId\);/);
  assert.match(src,/const configPath = path\.join\(tempRoot, 'config-' \+ instanceId \+ '\.json'\);/);
