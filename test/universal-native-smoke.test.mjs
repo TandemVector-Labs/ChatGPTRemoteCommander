@@ -204,11 +204,20 @@ test('Linux offline-source preflight works before Git installation and rejects w
 },()=>{
  const workflow=fs.readFileSync(path.join(root,'.github/workflows/server-install-canary.yml'),'utf8');
  const docker=workflow.slice(workflow.indexOf('      - name: Exercise Linux bootstrap in clean Ubuntu container'));
- const begin=docker.indexOf('              test "$REMOTE_COMMANDER_REPO_URL"');
+ // The Git-absent fixture must execute only the 3 Bash-builtin admission
+ // checks, never the *following* root-owned protected Git config setup.
+ // That setup requires id/stat/chmod, which this test intentionally omits
+ // from PATH; test it separately under the tool-equipped canary contract.
+ const urlCheck='              test "$REMOTE_COMMANDER_REPO_URL" = file:///rc012-ci-source.git';
+ const headCheck='              test -r /rc012-ci-source.git/HEAD';
+ const refCheck='              test "$(< /rc012-ci-source.git/HEAD)" = "ref: refs/heads/rc012-ci-source"';
+ const begin=docker.indexOf(urlCheck);
  const bootstrap=docker.indexOf('              bash /src/server-install-linux.sh');
- const end=docker.lastIndexOf('              GIT_CONFIG_COUNT=1',bootstrap);
+ const end=docker.indexOf('\n',docker.indexOf(refCheck,begin));
  assert.ok(begin>=0&&end>begin&&bootstrap>end);
- const preflight=docker.slice(begin,end).replaceAll('/rc012-ci-source.git/HEAD','"$RC_TEST_HEAD"');
+ const source=docker.slice(begin,end);
+ assert.deepEqual(source.split('\n'),[urlCheck,headCheck,refCheck]);
+ const preflight=source.replaceAll('/rc012-ci-source.git/HEAD','"$RC_TEST_HEAD"');
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'rc012-no-git-'));
  const head=path.join(dir,'HEAD');
  const url='file:///rc012-ci-source.git';
