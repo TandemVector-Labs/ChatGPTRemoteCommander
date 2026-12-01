@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
 import http from 'node:http';
+import {spawnSync} from 'node:child_process';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import {createLinuxSignedBrokerTransport,isTransientNativeWitnessFailure,
   readLinuxNativeOwnerPrivateFile}
@@ -53,6 +54,30 @@ test('private native witness file rejects a same-owner replacement after its pat
     fs.lstatSync=originalLstat;
     fs.rmSync(root,{recursive:true,force:true});
   }
+});
+
+test('owner Witness rejects a redirected ancestor before opening an owner key',
+ {skip:process.platform!=='linux'},()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'rc012-broker-ancestor-'));
+  try{
+    const ordinary=path.join(root,'ordinary'),alias=path.join(root,'alias');
+    const pair=path.join(ordinary,'pair'),socket=path.join(ordinary,'socket');
+    fs.mkdirSync(pair,{recursive:true,mode:0o700});
+    fs.mkdirSync(socket,{mode:0o700});
+    fs.symlinkSync(ordinary,alias,'dir');
+    const key=path.join(pair,'signing.pem');
+    fs.writeFileSync(key,'synthetic-key-not-for-production',{mode:0o600});
+    const broker=path.join(path.resolve(import.meta.dirname,'..'),
+      'tools','linux-native-tunnel-observer-broker.mjs');
+    const run=spawnSync(process.execPath,[broker,'test-pair',path.join(alias,'pair'),
+      path.join(socket,'proof.sock'),key],{
+      encoding:'utf8',timeout:15000,
+      env:{...process.env,RC012_NATIVE_BROKER_SCOPE:'READ_ONLY_OWNER_WITNESS'}
+    });
+    assert.equal(run.status,2,run.stderr);
+    assert.match(run.stderr,/RC012_NATIVE_BROKER_OWNER_DIRECTORY_INVALID/);
+    assert.equal(fs.existsSync(path.join(socket,'proof.sock')),false);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
 });
 
 test('only BUSY or TIMEOUT may be retried; pin and identity denial remain final',()=>{

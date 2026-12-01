@@ -33,6 +33,17 @@ function privateFile(file,uid,max=8192){
   return readPinnedFileSync(file,max,st,'RC012_NATIVE_BROKER_OWNER_FILE_INVALID');
 }
 function privateDir(dir,uid){
+  // Check all pathname components before reading the owner signing key or
+  // starting a Unix socket. lstat(leaf) alone misses symlinked ancestors.
+  if(typeof dir!=='string'||!path.isAbsolute(dir)||dir.includes('\0')
+    ||path.resolve(dir)!==dir)
+    fail('RC012_NATIVE_BROKER_OWNER_DIRECTORY_INVALID');
+  // Resolve the complete path once: an aliased parent changes the resolved
+  // name even if the selected leaf is an ordinary private directory.
+  let canonical;
+  try{canonical=fs.realpathSync.native(dir);}
+  catch{fail('RC012_NATIVE_BROKER_OWNER_DIRECTORY_INVALID');}
+  if(canonical!==dir)fail('RC012_NATIVE_BROKER_OWNER_DIRECTORY_INVALID');
   const st=fs.lstatSync(dir);
   if(!st.isDirectory()||st.isSymbolicLink()||st.uid!==uid
     ||(st.mode&0o077)!==0)
