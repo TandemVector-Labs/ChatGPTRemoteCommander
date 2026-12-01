@@ -15,6 +15,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 BUILDER = ROOT / "tools/build-linux-control-center-preview.py"
 SOURCES = {"control_center.py", "dashboard_ui.py", "notion_panel.py", "products.json"}
 OTHER = {"run-control-center.sh", "README.txt", "MANIFEST.json", "SHA256SUMS.txt", "manage-userlocal.py"}
+BUNDLE_NAME = "Remote-Commander-Linux-Control-Center-QA.zip"
 
 
 def build(output):
@@ -28,7 +29,9 @@ class LinuxGtkPreviewArchiveTests(unittest.TestCase):
     def test_build_repeatability_inventory_hashes_and_readonly_audit(self):
         with tempfile.TemporaryDirectory(prefix="rc-gtk-qa-") as t:
             root = pathlib.Path(t)
-            one, two = root / "one.zip", root / "two.zip"
+            (root / "one").mkdir(mode=0o700)
+            (root / "two").mkdir(mode=0o700)
+            one, two = root / "one" / BUNDLE_NAME, root / "two" / BUNDLE_NAME
             for dest in (one, two):
                 r = build(dest)
                 self.assertEqual(r.returncode, 0, r.stderr)
@@ -95,7 +98,7 @@ class LinuxGtkPreviewArchiveTests(unittest.TestCase):
         spec.loader.exec_module(module)
         original = module.checked_git
         with tempfile.TemporaryDirectory(prefix="rc-gtk-dirty-") as t:
-            output = pathlib.Path(t) / "no.zip"
+            output = pathlib.Path(t) / BUNDLE_NAME
             def simulated_git(*args):
                 if args[:2] == ("status", "--porcelain"):
                     return " M tools/build-linux-control-center-preview.py"
@@ -123,23 +126,41 @@ class LinuxGtkPreviewArchiveTests(unittest.TestCase):
             with patch.object(module, "checked_git", side_effect=clean_fixture_git):
                 # The parent guard must reject the alias before any ZIP write.
                 with self.assertRaisesRegex(ValueError, "OUTPUT_DIRECTORY_MISSING_OR_SYMLINK"):
-                    module.pack(alias / "preview.zip")
-            self.assertFalse((actual / "preview.zip").exists())
+                    module.pack(alias / BUNDLE_NAME)
+            self.assertFalse((actual / BUNDLE_NAME).exists())
+
+    def test_reject_arbitrary_output_name_and_non_qa_root(self):
+        with tempfile.TemporaryDirectory(prefix="rc-gtk-scope-") as t:
+            root = pathlib.Path(t)
+            evil = root / "..unsafe.zip"
+            result = build(evil)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse(evil.exists())
+            self.assertIn("OUTPUT_FILENAME_NOT_CANONICAL", result.stderr)
+        # A non-QA project path must not be changed, even for the correct name.
+        outside = ROOT / BUNDLE_NAME
+        self.assertFalse(outside.exists())
+        result = build(outside)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("OUTPUT_OUTSIDE_QA_TEMP_SCOPE", result.stderr)
+        self.assertFalse(outside.exists())
 
     def test_refuse_existing_output_and_symlink(self):
         with tempfile.TemporaryDirectory(prefix="rc-gtk-negative-") as t:
             root = pathlib.Path(t)
-            dest = root / "existing.zip"
+            dest = root / BUNDLE_NAME
             dest.write_bytes(b"USER_WORK_MUST_REMAIN")
             r = build(dest)
             self.assertEqual(r.returncode, 2)
             self.assertEqual(dest.read_bytes(), b"USER_WORK_MUST_REMAIN")
-            sym = root / "alias.zip"
+            (root / "symlinks").mkdir(mode=0o700)
+            sym = root / "symlinks" / BUNDLE_NAME
             sym.symlink_to(dest)
             r = build(sym)
             self.assertEqual(r.returncode, 2)
             self.assertEqual(dest.read_bytes(), b"USER_WORK_MUST_REMAIN")
-            dangling = root / "dangling.zip"
+            (root / "dangling").mkdir(mode=0o700)
+            dangling = root / "dangling" / BUNDLE_NAME
             dangling.symlink_to(root / "no-file.zip")
             r = build(dangling)
             self.assertEqual(r.returncode, 2)
