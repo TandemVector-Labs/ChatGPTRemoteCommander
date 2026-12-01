@@ -18,6 +18,34 @@ const baseline=()=>({now,startedAt,ownLast,
   peers:[stale('emad-mmz'),stale('saeid-mmz')],
   marker:null,previous:null});
 
+test('watchdog state refuses an aliased home before creating owner storage',
+ {skip:process.platform!=='linux'},async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'rc012-watchdog-ancestor-'));
+  const actual=path.join(root,'actual'),alias=path.join(root,'alias');
+  const previous=process.env.HOME;
+  try{
+    fs.mkdirSync(actual,{mode:0o700});
+    fs.symlinkSync(actual,alias,'dir');
+    process.env.HOME=alias;
+    assert.equal(os.homedir(),alias);
+    await assert.rejects(nativeRecoveryCheck({profile:'qa',configDir:actual,
+      ownPort:0,startedAt:Date.now()}),/NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED/);
+    assert.equal(fs.existsSync(path.join(actual,'.local')),false,
+      'unsafe ancestor must be rejected before creating any watchdog storage');
+    const outside=path.join(root,'outside');
+    fs.mkdirSync(outside,{mode:0o700});
+    fs.symlinkSync(outside,path.join(actual,'.local'),'dir');
+    process.env.HOME=actual;
+    await assert.rejects(nativeRecoveryCheck({profile:'qa',configDir:actual,
+      ownPort:0,startedAt:Date.now()}),/NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED/);
+    assert.deepEqual(fs.readdirSync(outside),[],
+      'symlinked .local must not receive created state files');
+  }finally{
+    if(previous===undefined)delete process.env.HOME;else process.env.HOME=previous;
+    fs.rmSync(root,{recursive:true,force:true});
+  }
+});
+
 test('native supervisor accepts only pinned IPv4 loopback health ports',()=>{
   assert.equal(parseNativeHealthPort('health:\n  listen_addr: 127.0.0.1:47832\n'),47832);
   assert.equal(parseNativeHealthPort('listen_addr: "127.0.0.1:47834"'),47834);

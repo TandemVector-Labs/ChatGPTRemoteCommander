@@ -110,12 +110,29 @@ function trustedDir(dir){
     ||(st.mode&0o077)!==0)throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
 }
 function nativeStateDir(){
-  const root=path.join(os.homedir(),'.local','state','chatgpt-remote-commander');
-  fs.mkdirSync(root,{recursive:true,mode:0o700});
-  const dir=path.join(root,'native-tunnel-watchdog');
-  fs.mkdirSync(dir,{mode:0o700,recursive:true});
-  trustedDir(dir);
-  return dir;
+  // Validate existing ancestors before any mkdir. A symlinked HOME, .local or
+  // state ancestor must not redirect owner watchdog files to another root.
+  const home=os.homedir();
+  if(!path.isAbsolute(home)||path.resolve(home)!==home)
+    throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
+  let cursor=path.parse(home).root;
+  const components=home.slice(cursor.length).split(path.sep).filter(Boolean);
+  for(const name of components){
+    cursor=path.join(cursor,name);
+    const st=fs.lstatSync(cursor);
+    if(!st.isDirectory()||st.isSymbolicLink())
+      throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
+  }
+  for(const name of ['.local','state','chatgpt-remote-commander','native-tunnel-watchdog']){
+    cursor=path.join(cursor,name);
+    try{fs.mkdirSync(cursor,{mode:0o700});}
+    catch(e){if(e.code!=='EEXIST')throw e;}
+    const st=fs.lstatSync(cursor);
+    if(!st.isDirectory()||st.isSymbolicLink())
+      throw Error('NATIVE_TUNNEL_WATCHDOG_STATE_UNTRUSTED');
+  }
+  trustedDir(cursor);
+  return cursor;
 }
 function readState(dir){
   try{
