@@ -98,3 +98,24 @@ for(const [label,file,fn] of policies){
   assert.match(r.stderr,/APT_BOOTSTRAP_POSTCONDITION_FAILED/);
  });
 }
+
+// Regression for the disposable hosted Docker canary: the host's immutable,
+// SHA-pinned read-only Git snapshot is owned by a different uid inside Docker.
+// Trust must be exact and disposable; never turn off Git ownership guards.
+test('Linux disposable server canary admits only the pinned read-only bare snapshot',()=>{
+ const source=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ const start=source.indexOf('      - name: Exercise Linux bootstrap in clean Ubuntu container');
+ assert.ok(start>0,'missing disposable Linux canary');
+ const body=source.slice(start);
+ assert.match(body,/-v "\$RC_CI_BARE_SOURCE:\/rc012-ci-source\.git:ro"/);
+ assert.match(body,/test "\$\(< \/rc012-ci-source\.git\/HEAD\)" = "ref: refs\/heads\/rc012-ci-source"/);
+ assert.equal((body.match(/git config --global --add safe\.directory/g)||[]).length,1);
+ assert.match(body,/git config --global --add safe\.directory \/rc012-ci-source\.git/);
+ assert.match(body,/test "\$\(git config --global --get-all safe\.directory\)" = \/rc012-ci-source\.git/);
+ assert.match(body,/test "\$\(git --git-dir=\/rc012-ci-source\.git rev-parse HEAD\)" = "\$RC_EXPECTED_COMMIT"/);
+ assert.match(body,/test "\$\(git --git-dir=\/rc012-ci-source\.git rev-list --count --all\)" = 1/);
+ assert.doesNotMatch(body,/safe\.directory[ =]+\*/);
+ assert.doesNotMatch(body,/git config --system.*safe\.directory/);
+ assert.ok(body.indexOf('test -r /rc012-ci-source.git/HEAD') < body.indexOf('git config --global --add safe.directory'));
+ assert.ok(body.indexOf('git config --global --add safe.directory') < body.indexOf('bash /src/server-install-linux.sh'));
+});

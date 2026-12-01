@@ -228,8 +228,15 @@ jobs:
               test "$REMOTE_COMMANDER_REPO_URL" = file:///rc012-ci-source.git
               test -r /rc012-ci-source.git/HEAD
               test "$(< /rc012-ci-source.git/HEAD)" = "ref: refs/heads/rc012-ci-source"
-              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory \
-              GIT_CONFIG_VALUE_0=/rc012-ci-source.git \
+              # Git local file transport spawns upload-pack: command-scoped
+              # GIT_CONFIG_COUNT may not survive that nested process. Set a
+              # single, exact safe.directory inside this disposable container,
+              # never the host runner or the owner's Git configuration.
+              # The host fsck'd this one-commit bare snapshot against the PR SHA.
+              git config --global --add safe.directory /rc012-ci-source.git
+              test "$(git config --global --get-all safe.directory)" = /rc012-ci-source.git
+              test "$(git --git-dir=/rc012-ci-source.git rev-parse HEAD)" = "$RC_EXPECTED_COMMIT"
+              test "$(git --git-dir=/rc012-ci-source.git rev-list --count --all)" = 1
               bash /src/server-install-linux.sh \
                 --source-ref "$RC_SOURCE_REF" --expected-commit "$RC_EXPECTED_COMMIT" \
                 --install-dir /opt/chatgpt-remote-commander/app --no-start
