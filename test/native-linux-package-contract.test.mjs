@@ -89,6 +89,16 @@ linuxOnlyTest('native DEB permission inspector rejects alias ancestry without re
     const denied=inspect(path.join(alias,'valid.deb'));
     assert.notEqual(denied.status,0,'symlink ancestor must not redirect package selection');
     assert.match(denied.stderr,/RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID/);
+    for(const unsafe of [tmp+'/./valid.deb',tmp+'/base/../valid.deb']){
+      const ambiguous=inspect(unsafe);
+      assert.notEqual(ambiguous.status,0,'lexically aliased package path must fail');
+      assert.match(ambiguous.stderr,/RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID/);
+    }
+    const leafAlias=path.join(tmp,'valid-alias.deb');
+    fs.symlinkSync(deb,leafAlias,'file');
+    const refusedLeaf=inspect(leafAlias);
+    assert.notEqual(refusedLeaf.status,0);
+    assert.match(refusedLeaf.stderr,/RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID/);
     const hard=path.join(tmp,'hard.deb');fs.linkSync(deb,hard);
     const linked=inspect(deb);
     assert.notEqual(linked.status,0);

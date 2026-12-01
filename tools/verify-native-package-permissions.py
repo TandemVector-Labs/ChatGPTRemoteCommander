@@ -16,37 +16,47 @@ import tarfile
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARGS_INVALID")
-    file = pathlib.Path(sys.argv[1])
-    if not file.is_absolute() or file.suffix != ".deb" or ".." in file.parts:
+    # The caller selects an archive, not a filesystem traversal. Pin every
+    # directory with NOFOLLOW and only open the basename relative to its
+    # verified parent descriptor. Passing this fd to dpkg-deb avoids reopening
+    # untrusted pathname text after the identity check.
+    raw = sys.argv[1]
+    file = pathlib.Path(raw)
+    if (file.anchor != "/" or str(file) != raw or file.suffix != ".deb"
+            or ".." in file.parts or "\0" in raw):
         raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID")
-    # NOFOLLOW only protects the leaf: reject aliases in all ancestors too.
-    # The validated canonical file, not caller text, selects the archive.
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    parent_fd = None
+    fd = None
     try:
-        canonical = file.resolve(strict=True)
-        if canonical != file:
-            raise ValueError("ALIAS")
-        before = os.lstat(canonical)
-        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size < 4096:
-            raise ValueError("UNSAFE_FILE")
-        fd = os.open(canonical, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
-    except (OSError, ValueError):
-        raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID") from None
-    try:
+        parent_fd = os.open("/", dir_flags)
+        for component in file.parts[1:-1]:
+            child_fd = os.open(component, dir_flags, dir_fd=parent_fd)
+            os.close(parent_fd)
+            parent_fd = child_fd
+        # A symlinked ancestor or renamed path must never redirect selection.
+        if os.path.realpath(f"/proc/self/fd/{parent_fd}") != str(file.parent):
+            raise ValueError("UNTRUSTED_PARENT")
+        fd = os.open(file.name, os.O_RDONLY | os.O_NOFOLLOW |
+                     os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent_fd)
         info = os.fstat(fd)
-        identity = lambda st: (st.st_dev, st.st_ino, st.st_mode, st.st_nlink,
-                               st.st_size, st.st_mtime_ns, st.st_ctime_ns)
-        if not stat.S_ISREG(info.st_mode) or identity(info) != identity(before) \
-                or canonical != file.resolve(strict=True) \
-                or identity(info) != identity(os.lstat(canonical)):
-            raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID")
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
+                info.st_size < 4096 or
+                os.path.realpath(f"/proc/self/fd/{fd}") != str(file)):
+            raise ValueError("UNSAFE_FILE")
         proc = subprocess.Popen(
             ["/usr/bin/dpkg-deb", "--fsys-tarfile", f"/proc/self/fd/{fd}"],
             pass_fds=(fd,),
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         )
+    except (OSError, ValueError):
+        raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID") from None
     finally:
-        os.close(fd)
+        if fd is not None:
+            os.close(fd)
+        if parent_fd is not None:
+            os.close(parent_fd)
     unsafe = []
     total = 0
     seen = set()
