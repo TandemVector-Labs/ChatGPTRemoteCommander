@@ -235,10 +235,16 @@ jobs:
               # This is not a host-wide or production safe.directory change.
               test "$(id -u)" = 0
               test ! -e /root/.gitconfig && test ! -L /root/.gitconfig
-              umask 077
-              echo "[safe]" > /root/.gitconfig
-              echo "    directory = /rc012-ci-source.git" >> /root/.gitconfig
-              chmod 600 /root/.gitconfig
+              (
+                # Root-only Git config must not leak restrictive umask into
+                # the child installer: unprivileged npm qualification needs
+                # read/execute access to the disposable public code and Node.
+                umask 077
+                echo "[safe]" > /root/.gitconfig
+                echo "    directory = /rc012-ci-source.git" >> /root/.gitconfig
+                chmod 600 /root/.gitconfig
+              )
+              test "$(stat -c '%a' /root/.gitconfig)" = 600
               GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory \
               GIT_CONFIG_VALUE_0=/rc012-ci-source.git \
               bash /src/server-install-linux.sh \
