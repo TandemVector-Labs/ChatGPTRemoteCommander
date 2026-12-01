@@ -125,17 +125,21 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     const base='https://nodejs.org/dist/v26.14.0';
     const prelude=['set -euo pipefail','BASE='+base,
       'NODE_ASSET=node-v26.14.0-linux-x64.tar.xz',helper];
-    const run=(mode,url)=>spawnSync('bash',['-c',[...prelude,
-      'download_pinned_node '+url+' "$RC_OUTPUT" 3'].join('\n')],{
+    // Run a fixed test script: untrusted URL data belongs in the environment,
+    // never interpolated into a bash -c command line (CodeQL js/command-line-injection).
+    const script=path.join(tmp,'probe.sh');
+    fs.writeFileSync(script,[...prelude,
+      'download_pinned_node "$RC_DOWNLOAD_URL" "$RC_OUTPUT" 3'].join('\n')+'\n',{mode:0o700});
+    const run=(mode,url)=>spawnSync('bash',[script],{
       encoding:'utf8',timeout:6000,
       env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,
-        RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output}
+        RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output,RC_DOWNLOAD_URL:url}
     });
     for(const [mode,status,attempts] of [
       ['one618',0,2],['always618',8,3],['always403',8,1]
     ]){
       fs.rmSync(counter,{force:true});fs.rmSync(output,{force:true});
-      const r=run(mode,'"$BASE/SHASUMS256.txt"');
+      const r=run(mode,base+'/SHASUMS256.txt');
       assert.equal(r.status,status,mode+': '+r.stderr);
       assert.equal(Number(fs.readFileSync(counter,'utf8')),attempts,mode);
       if(mode==='one618')assert.equal(fs.readFileSync(output,'utf8'),'fixture');
