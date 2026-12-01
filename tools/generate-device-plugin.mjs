@@ -12,30 +12,16 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-  const out = Object.create(null);
-  const seen = new Set();
+  const out = {};
   for (let i = 0; i < argv.length; i += 1) {
     const key = argv[i];
-    if (typeof key !== 'string' || !key.startsWith('--') || seen.has(key))
-      fail('invalid or duplicate argument: ' + String(key));
-    seen.add(key);
-    if (key === '--help') { out.help = true; continue; }
-    const value = argv[++i];
-    if (typeof value !== 'string' || !value || value.startsWith('--'))
-      fail('missing value for ' + key);
-    switch (key) {
-      case '--template': out.template = value; break;
-      case '--output': out.output = value; break;
-      case '--zip': out.zip = value; break;
-      case '--app-id': out['app-id'] = value; break;
-      case '--device-name': out['device-name'] = value; break;
-      case '--profile': out.profile = value; break;
-      case '--identity-map': out['identity-map'] = value; break;
-      case '--host-id': out['host-id'] = value; break;
-      case '--account-id': out['account-id'] = value; break;
-      case '--fingerprint': out.fingerprint = value; break;
-      case '--version': out.version = value; break;
-      default: fail('unexpected argument: ' + key);
+    if (!key.startsWith('--')) fail('unexpected argument: ' + key);
+    const name = key.slice(2);
+    if (name === 'help') out.help = true;
+    else {
+      const value = argv[++i];
+      if (value == null || value.startsWith('--')) fail('missing value for --' + name);
+      out[name] = value;
     }
   }
   return out;
