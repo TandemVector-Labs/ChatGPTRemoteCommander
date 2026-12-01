@@ -67,7 +67,11 @@ linuxOnlyTest('one native Linux package installs one dpkg-owned code root shared
     'both GUI and Linux Core must use one reviewed source allowlist');
   assert.match(source,/cp -a -- "\$PUBLIC_CORE\/\." "\$APP\/"/);
   assert.match(source,/RC012_NATIVE_PUBLIC_CORE_ALLOWLIST_PASS/);
-  assert.match(source,/validateCore\(installed\)/);
+  assert.match(source,/const staged=validateCore\(stage,\{buildOnly:true\}\),native=validateCore\(installed,\{buildOnly:true\}\);/,
+    'both staged and packaged Core must use the explicit build-only validation boundary');
+  assert.match(source,/if\(inspectNativeBuildIdentity\(root\)\.version!==version\)process\.exit\(1\);/);
+  assert.ok(source.indexOf('if(inspectNativeBuildIdentity(root).version!==version)process.exit(1);') <
+    source.indexOf('STAGE="$(mktemp -d'), 'release identity must be checked before native staging');
   assert.match(source,/PACKAGE_DIR=\/usr\/lib\/chatgpt-remote-commander/);
   assert.match(source,/native-package-output-guard\.mjs" absent/);
   assert.match(source,/EXPECTED_PACKAGE_SHA256/);
