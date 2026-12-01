@@ -12,11 +12,13 @@ import re
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+BUNDLE_NAME = "Remote-Commander-Linux-Control-Center-QA.zip"
 SOURCES = (
     "desktop/linux-control-center/control_center.py",
     "desktop/linux-control-center/dashboard_ui.py",
@@ -115,16 +117,29 @@ def pack(output: Path):
         f"{hashlib.sha256(raw).hexdigest()}  {name}\n"
         for name, raw in sorted(entries.items())
     ).encode("utf-8")
+    # Forbid an arbitrary caller-supplied filename or system output root.
+    # The only admitted QA output is our canonical archive name, beneath
+    # the current temporary staging root or the GitHub runner's QA temp root.
+    # Root validation precedes every output-directory filesystem lookup.
+    if output.name != BUNDLE_NAME:
+        raise ValueError("OUTPUT_FILENAME_NOT_CANONICAL")
+    parent = output.parent
+    if not parent.is_absolute() or '..' in parent.parts:
+        raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK")
+    allowed_roots = [os.path.abspath(tempfile.gettempdir())]
+    runner_temp = os.environ.get("RUNNER_TEMP", "")
+    if os.environ.get("GITHUB_ACTIONS") == "true" and runner_temp.startswith("/"):
+        allowed_roots.append(os.path.abspath(runner_temp))
+    if not any(os.path.commonpath((str(parent), base)) == base for base in allowed_roots):
+        raise ValueError("OUTPUT_OUTSIDE_QA_TEMP_SCOPE")
     # Pin every ancestor to a directory descriptor, never following an alias.
     # A single open(parent, O_NOFOLLOW) is insufficient when a parent of parent
     # is replaced before the final open. All ZIP mutations remain beneath the
     # last opened descriptor even if an attacker later renames a directory.
-    parent = output.parent
-    if not parent.is_absolute() or '..' in parent.parts:
-        raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK")
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        dir_fd = os.open(parent.anchor, dir_flags)
+        # Linux-only QA builder: never derive the filesystem root from input.
+        dir_fd = os.open("/", dir_flags)
         for component in parent.parts[1:]:
             try:
                 next_fd = os.open(component, dir_flags, dir_fd=dir_fd)
@@ -134,14 +149,17 @@ def pack(output: Path):
     except OSError as exc:
         raise ValueError("OUTPUT_DIRECTORY_MISSING_OR_SYMLINK") from exc
     try:
-        opened = os.fstat(dir_fd)
-        current = os.stat(parent, follow_symlinks=False)
-        if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
+        # /proc/self/fd resolves only the opened numeric descriptor, not a
+        # second untrusted pathname lookup. Reject a renamed/moved ancestor.
+        if os.readlink(f"/proc/self/fd/{dir_fd}") != str(parent):
             raise ValueError("OUTPUT_DIRECTORY_CHANGED")
-        if output.is_symlink() or output.exists():
-            raise ValueError("OUTPUT_EXISTS_OR_IS_SYMLINK")
-        output_fd = os.open(output.name, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
-                            0o600, dir_fd=dir_fd)
+        # No pathname pre-check: O_EXCL|O_NOFOLLOW is the one atomic gate.
+        # The filename is constant, never derived from --output user bytes.
+        try:
+            output_fd = os.open(BUNDLE_NAME, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                                0o600, dir_fd=dir_fd)
+        except FileExistsError as exc:
+            raise ValueError("OUTPUT_EXISTS_OR_IS_SYMLINK") from exc
         with os.fdopen(output_fd, "w+b") as stream:
             with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED,
                                  compresslevel=9) as dest:
