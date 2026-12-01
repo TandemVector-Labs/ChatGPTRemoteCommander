@@ -150,6 +150,13 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     assert.equal(denied.status,8);
     assert.equal(fs.existsSync(counter),false);
     assert.equal(fs.existsSync(output),false);
+    // A shell metacharacter payload must remain literal URL data, not code.
+    const marker=path.join(tmp,'shell-injection-marker');
+    const injected=run('one618','https://evil.invalid/replaced"; touch "'+marker+'"; #');
+    assert.equal(injected.status,8);
+    assert.equal(fs.existsSync(marker),false);
+    assert.equal(fs.existsSync(counter),false);
+    assert.equal(fs.existsSync(output),false);
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
