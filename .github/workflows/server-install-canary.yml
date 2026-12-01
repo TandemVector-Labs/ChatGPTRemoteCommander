@@ -247,8 +247,12 @@ jobs:
               # The host fsck'd this one-commit bare snapshot against the PR SHA.
               git config --global --add safe.directory /rc012-ci-source.git
               test "$(git config --global --get-all safe.directory)" = /rc012-ci-source.git
-              test "$(git --git-dir=/rc012-ci-source.git rev-parse HEAD)" = "$RC_EXPECTED_COMMIT"
-              test "$(git --git-dir=/rc012-ci-source.git rev-list --count --all)" = 1
+              # Do not reinterpret this read-only host bare snapshot using a
+              # different container Git implementation: hosted run 46686457013
+              # rejected it as non-repository despite host SHA+fsck qualification.
+              # Instead the host checks HEAD/ref, single-commit history, no
+              # object alternates, and fsck strict BEFORE this container runs;
+              # the unchanged installer fetches and enforces exact SHA.
               bash /src/server-install-linux.sh \
                 --source-ref "$RC_SOURCE_REF" --expected-commit "$RC_EXPECTED_COMMIT" \
                 --install-dir /opt/chatgpt-remote-commander/app --no-start

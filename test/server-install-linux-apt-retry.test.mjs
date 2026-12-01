@@ -112,8 +112,15 @@ test('Linux disposable server canary admits only the pinned read-only bare snaps
  assert.equal((body.match(/git config --global --add safe\.directory/g)||[]).length,1);
  assert.match(body,/git config --global --add safe\.directory \/rc012-ci-source\.git/);
  assert.match(body,/test "\$\(git config --global --get-all safe\.directory\)" = \/rc012-ci-source\.git/);
- assert.match(body,/test "\$\(git --git-dir=\/rc012-ci-source\.git rev-parse HEAD\)" = "\$RC_EXPECTED_COMMIT"/);
- assert.match(body,/test "\$\(git --git-dir=\/rc012-ci-source\.git rev-list --count --all\)" = 1/);
+ // The outer runner proves Git internals using the checked-out host Git;
+ // container-local Git may not interpret this mounted bare format the same.
+ assert.doesNotMatch(body,/git --git-dir=\/rc012-ci-source\.git/);
+ assert.match(body,/bash \/src\/server-install-linux\.sh/);
+ const outer=source.slice(0,start);
+ assert.match(outer,/git --git-dir="\$bare" rev-parse HEAD/);
+ assert.match(outer,/git --git-dir="\$bare" rev-list --count --all/);
+ assert.match(outer,/git --git-dir="\$bare" fsck --strict --no-reflogs --no-progress/);
+ assert.match(outer,/test ! -e "\$bare\/objects\/info\/alternates"/);
  assert.doesNotMatch(body,/safe\.directory[ =]+\*/);
  assert.doesNotMatch(body,/git config --system.*safe\.directory/);
  assert.ok(body.indexOf('test -r /rc012-ci-source.git/HEAD') < body.indexOf('git config --global --add safe.directory'));
