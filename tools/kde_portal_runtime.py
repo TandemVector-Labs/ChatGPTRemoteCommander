@@ -26,6 +26,40 @@ PROJECT_STOP = Path(__file__).resolve().parent.parent / "var" / "GUI_STOP"
 
 # Linux/X11 owner-window enumeration. Read-only metadata; never focuses a window.
 # On Wayland this method returns no window enumeration rather than bypassing portals.
+# XAUTHORITY originates in a login environment, which can contain attacker-
+# selected file names. Pin *every* ancestor and the leaf without following
+# aliases; xprop then accesses this exact verified file via inherited fd.
+def _pinned_owner_xauthority(raw):
+    if (not isinstance(raw, str) or not raw.startswith("/") or
+            len(raw) > 4096 or "\0" in raw):
+        raise ValueError("X11_OWNER_XAUTHORITY_INVALID")
+    components = raw.split("/")[1:]
+    if not components or any(part in ("", ".", "..") for part in components):
+        raise ValueError("X11_OWNER_XAUTHORITY_INVALID")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+    root_fd = os.open("/", directory_flags)
+    leaf_fd = None
+    try:
+        for part in components[:-1]:
+            child_fd = os.open(part, directory_flags, dir_fd=root_fd)
+            os.close(root_fd)
+            root_fd = child_fd
+        leaf_fd = os.open(components[-1], os.O_RDONLY | os.O_NOFOLLOW |
+                          os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=root_fd)
+        info = os.fstat(leaf_fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
+                info.st_nlink != 1 or info.st_mode & 0o077 or
+                not 1 <= info.st_size <= 1024 * 1024 or
+                os.path.realpath(f"/proc/self/fd/{leaf_fd}") != raw):
+            raise ValueError("X11_OWNER_XAUTHORITY_UNTRUSTED")
+        pinned_fd = leaf_fd
+        leaf_fd = None
+        return pinned_fd
+    finally:
+        if leaf_fd is not None:
+            os.close(leaf_fd)
+        os.close(root_fd)
+
 def x11_owner_windows(runtime_env=None,runner=subprocess.run,statter=os.lstat):
     env=dict(os.environ if runtime_env is None else runtime_env)
     if env.get("XDG_SESSION_TYPE")!="x11":
@@ -33,7 +67,9 @@ def x11_owner_windows(runtime_env=None,runner=subprocess.run,statter=os.lstat):
     try:
         if not env.get("DISPLAY") or not env.get("XAUTHORITY"):
             proc=runner(["/usr/bin/systemctl","--user","show-environment"],
-                        capture_output=True,text=True,timeout=1)
+                        capture_output=True,text=True,timeout=1,
+                        env={"XDG_RUNTIME_DIR":f"/run/user/{os.getuid()}",
+                             "LC_ALL":"C.UTF-8"})
             if proc.returncode!=0:
                 return []
             for line in proc.stdout.splitlines():
@@ -42,52 +78,53 @@ def x11_owner_windows(runtime_env=None,runner=subprocess.run,statter=os.lstat):
                     env.setdefault(key,value)
         if not re.fullmatch(r":[0-9]{1,3}(?:\.[0-9])?",env.get("DISPLAY","")):
             return []
-        auth=env.get("XAUTHORITY","")
-        if not auth.startswith("/"):
-            return []
-        st=statter(auth)
-        if not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o022:
-            return []
-        env={**env,"LC_ALL":"C.UTF-8"}
-        def xprop(*args):
-            out=runner(["/usr/bin/xprop",*args],capture_output=True,text=True,
-                       timeout=0.75,env=env)
-            if out.returncode!=0 or len(out.stdout)>12000:
-                raise ValueError("X11_METADATA_UNAVAILABLE")
-            return out.stdout
-        root=xprop("-root","_NET_CLIENT_LIST","_NET_ACTIVE_WINDOW")
-        clients=re.search(r"^_NET_CLIENT_LIST\(WINDOW\):\s*window id #\s*(.*)$",root,re.M)
-        active=re.search(r"^_NET_ACTIVE_WINDOW\(WINDOW\):\s*window id #\s*(0x[0-9a-fA-F]+)$",root,re.M)
-        if not clients or not active:
-            return []
-        handles=re.findall(r"0x[0-9a-fA-F]+",clients.group(1))
-        foreground=int(active.group(1),16)
-        items=[]
-        deadline=time.monotonic()+2.8
-        for handle in handles[:32]:
-            if time.monotonic()>=deadline:
-                break
-            try:
-                body=xprop("-id",handle,"_NET_WM_PID","WM_CLASS","_NET_WM_NAME")
-                pid=re.search(r"^_NET_WM_PID\(CARDINAL\)\s*=\s*([0-9]{1,12})$",body,re.M)
-                klass=re.search(r"^WM_CLASS\(STRING\)\s*=\s*(.*)$",body,re.M)
-                title=re.search(r'^_NET_WM_NAME\(UTF8_STRING\)\s*=\s*"([^"\r\n]{4,300})"$',body,re.M)
-                if not pid or not klass or not title:
+        auth_fd=_pinned_owner_xauthority(env.get("XAUTHORITY", ""))
+        try:
+            # Never forward a caller's LD_PRELOAD, HOME, PATH or other process
+            # environment into the privileged native metadata helper.
+            env={"DISPLAY":env["DISPLAY"],"XAUTHORITY":f"/proc/self/fd/{auth_fd}",
+                 "LC_ALL":"C.UTF-8"}
+            def xprop(*args):
+                out=runner(["/usr/bin/xprop",*args],capture_output=True,text=True,
+                           timeout=0.75,env=env,pass_fds=(auth_fd,))
+                if out.returncode!=0 or len(out.stdout)>12000:
+                    raise ValueError("X11_METADATA_UNAVAILABLE")
+                return out.stdout
+            root=xprop("-root","_NET_CLIENT_LIST","_NET_ACTIVE_WINDOW")
+            clients=re.search(r"^_NET_CLIENT_LIST\(WINDOW\):\s*window id #\s*(.*)$",root,re.M)
+            active=re.search(r"^_NET_ACTIVE_WINDOW\(WINDOW\):\s*window id #\s*(0x[0-9a-fA-F]+)$",root,re.M)
+            if not clients or not active:
+                return []
+            handles=re.findall(r"0x[0-9a-fA-F]+",clients.group(1))
+            foreground=int(active.group(1),16)
+            items=[]
+            deadline=time.monotonic()+2.8
+            for handle in handles[:32]:
+                if time.monotonic()>=deadline:
+                    break
+                try:
+                    body=xprop("-id",handle,"_NET_WM_PID","WM_CLASS","_NET_WM_NAME")
+                    pid=re.search(r"^_NET_WM_PID\(CARDINAL\)\s*=\s*([0-9]{1,12})$",body,re.M)
+                    klass=re.search(r"^WM_CLASS\(STRING\)\s*=\s*(.*)$",body,re.M)
+                    title=re.search(r'^_NET_WM_NAME\(UTF8_STRING\)\s*=\s*"([^"\r\n]{4,300})"$',body,re.M)
+                    if not pid or not klass or not title:
+                        continue
+                    ownerpid=int(pid.group(1))
+                    if not 1<=ownerpid<=2147483647 or statter("/proc/"+str(ownerpid)).st_uid!=os.getuid():
+                        continue
+                    classes=re.findall(r'"([^"\r\n]{1,100})"',klass.group(1))
+                    if not classes:
+                        continue
+                    xid=int(handle,16)
+                    items.append({"handle":str(xid),"processId":ownerpid,"title":title.group(1),
+                                  "wmClass":classes[-1],"appName":classes[-1],
+                                  "focused":xid==foreground})
+                except (ValueError,FileNotFoundError,PermissionError,subprocess.TimeoutExpired):
                     continue
-                ownerpid=int(pid.group(1))
-                if not 1<=ownerpid<=2147483647 or statter("/proc/"+str(ownerpid)).st_uid!=os.getuid():
-                    continue
-                classes=re.findall(r'"([^"\r\n]{1,100})"',klass.group(1))
-                if not classes:
-                    continue
-                xid=int(handle,16)
-                items.append({"handle":str(xid),"processId":ownerpid,"title":title.group(1),
-                              "wmClass":classes[-1],"appName":classes[-1],
-                              "focused":xid==foreground})
-            except (ValueError,FileNotFoundError,PermissionError,subprocess.TimeoutExpired):
-                continue
-        return items
-    except (ValueError,FileNotFoundError,PermissionError,subprocess.TimeoutExpired):
+            return items
+        finally:
+            os.close(auth_fd)
+    except (ValueError,OSError,subprocess.TimeoutExpired):
         return []
 
 def native_owner_state_directory():
