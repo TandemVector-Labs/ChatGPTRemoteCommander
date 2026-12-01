@@ -74,17 +74,21 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     const base='https://nodejs.org/dist/v26.14.0';
     const prelude=['set -euo pipefail','BASE='+base,
       'NODE_ASSET=node-v26.14.0-linux-x64.tar.xz',helper];
+    // Never concatenate caller-controlled fixture URL into `bash -c` source.
+    // Pass the URL as data through the environment and quote its expansion.
+    // This also exercises real downloader URL validation and fail-closed paths.
     const run=(mode,url)=>spawnSync('bash',['-c',[...prelude,
-      'download_pinned_node '+url+' "$RC_OUTPUT" 3'].join('\n')],{
+      'download_pinned_node "$RC_INPUT_URL" "$RC_OUTPUT" 3'].join('\n')],{
       encoding:'utf8',timeout:6000,
       env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,
-        RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output}
+        RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output,
+        RC_INPUT_URL:url,RC_SENTINEL:path.join(tmp,'unexpected-command-side-effect')}
     });
     for(const [mode,status,attempts] of [
       ['one618',0,2],['always618',8,3],['always403',8,1]
     ]){
       fs.rmSync(counter,{force:true});fs.rmSync(output,{force:true});
-      const r=run(mode,'"$BASE/SHASUMS256.txt"');
+      const r=run(mode,base+'/SHASUMS256.txt');
       assert.equal(r.status,status,mode+': '+r.stderr);
       assert.equal(Number(fs.readFileSync(counter,'utf8')),attempts,mode);
       if(mode==='one618')assert.equal(fs.readFileSync(output,'utf8'),'fixture');
@@ -93,6 +97,12 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     fs.rmSync(counter,{force:true});fs.rmSync(output,{force:true});
     const denied=run('one618','https://evil.invalid/replaced');
     assert.equal(denied.status,8);
+    assert.equal(fs.existsSync(counter),false);
+    assert.equal(fs.existsSync(output),false);
+    // Adversarial shell substitutions in a URL must stay inert data.
+    const hostile=run('one618','https://evil.invalid/$(touch "$RC_SENTINEL")');
+    assert.equal(hostile.status,8);
+    assert.equal(fs.existsSync(path.join(tmp,'unexpected-command-side-effect')),false);
     assert.equal(fs.existsSync(counter),false);
     assert.equal(fs.existsSync(output),false);
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
