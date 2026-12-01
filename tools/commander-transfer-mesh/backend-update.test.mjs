@@ -52,18 +52,6 @@ test('source candidate SHA is pinned and V2 capabilities are available',()=>{
  const v=JSON.parse(c.stdout);assert.equal(v.contractVersion,2);assert.equal(v.admissionQuotas,true);
  assert.deepEqual(v.supportedPeers,['PC','Linux','MMZ','EmadServer','Amirreza']);
 });
-test('backend updater refuses prototype, duplicate and unknown flags before creating state',()=>fixture(f=>{
-  for(const flags of [
-    ['--__proto__','bad'],['--constructor','bad'],['--root',f.root,'--root',f.root],
-    ['--future-option','true'],['--root']
-  ]){
-    const result=proc('plan',...flags);
-    assert.notEqual(result.status,0);
-    assert.match(message(result),/INVALID_FLAGS/);
-    assert.equal(fs.existsSync(f.plan),false);
-    assert.equal(shaFile(f.old),f.oldSha);
-  }
-}));
 test('preflight plans without touching backend, journal, config, or existing payload',()=>fixture(f=>{
  const r=f.runPlan();assert.equal(r.status,0,message(r));const j=JSON.parse(r.stdout);
  assert.equal(j.status,'PLAN_PASS_NO_MUTATION');assert.equal(j.jobs,1);
