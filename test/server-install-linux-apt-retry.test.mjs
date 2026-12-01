@@ -103,7 +103,7 @@ for(const [label,file,fn] of policies){
 }
 
 
-test('Docker Git safe.directory config umask is scoped, retaining unprivileged npm execution', {skip:!bashAvailable},()=>{
+test('Docker Git safe.directory config umask is scoped, retaining unprivileged npm execution', {skip:process.platform!=='linux'},()=>{
  const workflow=readFileSync('.github/workflows/server-install-canary.yml','utf8');
  const anchor='              test ! -e /root/.gitconfig && test ! -L /root/.gitconfig';
  const begin=workflow.indexOf(anchor);
@@ -130,4 +130,17 @@ test('Docker Git safe.directory config umask is scoped, retaining unprivileged n
    assert.equal(output.status,0,output.stderr||output.stdout);
    assert.match(output.stdout,/RC012_CI_GIT_UMASK_SCOPE_PASS/);
  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
+
+test('host-neutral Docker canary policy keeps protected Git config scoped',()=>{
+ const workflow=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ assert.match(workflow,/test ! -e \/root\/\.gitconfig && test ! -L \/root\/\.gitconfig/);
+ assert.match(workflow,/umask 077/);
+ assert.match(workflow,/directory = \/rc012-ci-source\.git/);
+ assert.match(workflow,/chmod 600 \/root\/\.gitconfig/);
+ assert.match(workflow,/test "\$\(stat -c '%a' \/root\/\.gitconfig\)" = 600/);
+ assert.ok(workflow.includes('              (\n                # Root-only Git config'));
+ assert.ok(workflow.includes('              )\n              test "$(stat'));
+ assert.ok(!workflow.includes('directory = *'),'must not authorize all Git repositories');
 });
