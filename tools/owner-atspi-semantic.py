@@ -23,10 +23,23 @@ def fail(code):
 
 
 def assert_owner_pid(pid):
-    # Existing owner-session helper, not a cross-account GUI bridge.
-    # /proc PID ownership may fail closed for non-dumpable targets.
+    # A caller-supplied PID is an integer identity, never a pathname. Open
+    # its procfs directory only relative to the fixed, no-follow /proc root;
+    # the pinned fd proves UID without following a forged procfs path.
+    if type(pid) is not int or not 1 <= pid <= 2147483647:
+        fail("PID_INVALID")
+    directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
     try:
-        process_uid = os.stat("/proc/{}".format(pid)).st_uid
+        root_fd = os.open("/proc", directory_flags)
+        try:
+            process_fd = os.open(str(pid), directory_flags | os.O_NONBLOCK,
+                                 dir_fd=root_fd)
+            try:
+                process_uid = os.fstat(process_fd).st_uid
+            finally:
+                os.close(process_fd)
+        finally:
+            os.close(root_fd)
     except OSError:
         fail("OWNER_PID_UNAVAILABLE")
     if process_uid != os.geteuid():
