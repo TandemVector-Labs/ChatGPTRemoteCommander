@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
+import * as fs from 'node:fs';
 import { join } from 'node:path';
+import path from 'node:path';
+import os from 'node:os';
 import { spawnSync } from 'node:child_process';
 
 const bash=process.platform==='win32'
@@ -59,10 +62,10 @@ for(const [label,file,fn] of policies){
   assert.equal(r.updates.length,2);
   assert.equal(r.plans.length,1);
   assert.equal(r.effects.length,1);
-  assert.equal(r.verifications.length,11);
+  assert.equal(r.verifications.length,12);
   for(const call of [...r.plans,...r.effects]){
    assert.match(call,/--no-remove --no-install-recommends/);
-   for(const pkg of ['gpgv','libx11-6','libxi6','libxkbcommon0'])
+   for(const pkg of ['gpgv','libx11-6','libxi6','libxkbcommon0','libatomic1'])
     assert.ok(call.split(/\s+/).includes(pkg),pkg);
   }
  });
@@ -98,3 +101,46 @@ for(const [label,file,fn] of policies){
   assert.match(r.stderr,/APT_BOOTSTRAP_POSTCONDITION_FAILED/);
  });
 }
+
+
+test('Docker Git safe.directory config umask is scoped, retaining unprivileged npm execution', {skip:process.platform!=='linux'},()=>{
+ const workflow=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ const anchor='              test ! -e /root/.gitconfig && test ! -L /root/.gitconfig';
+ const begin=workflow.indexOf(anchor);
+ const end=workflow.indexOf('              GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory',begin);
+ assert.ok(begin>=0 && end>begin,'expected unique Docker-only protected Git config boundary');
+ assert.equal(workflow.indexOf(anchor,begin+1),-1);
+ const policy=workflow.slice(begin,end).replaceAll('/root/.gitconfig','"$RC_QA_POLICY_CONFIG"');
+ const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc012-ci-git-umask-'));
+ try{
+   const output=spawnSync(bash,['-s'],{
+     input:[
+       'set -euo pipefail',
+       'umask 022',
+       policy,
+       'test "$(umask)" = 0022',
+       'test "$(stat -c %a "$RC_QA_POLICY_CONFIG")" = 600',
+       'mkdir "$RC_QA_POLICY_DIR"',
+       'test "$(stat -c %a "$RC_QA_POLICY_DIR")" = 755',
+       'echo RC012_CI_GIT_UMASK_SCOPE_PASS'
+     ].join('\n'),
+     env:{...process.env,RC_QA_POLICY_CONFIG:path.join(tmp,'gitconfig'),RC_QA_POLICY_DIR:path.join(tmp,'public-code')},
+     encoding:'utf8',timeout:10000
+   });
+   assert.equal(output.status,0,output.stderr||output.stdout);
+   assert.match(output.stdout,/RC012_CI_GIT_UMASK_SCOPE_PASS/);
+ }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
+
+test('host-neutral Docker canary policy keeps protected Git config scoped',()=>{
+ const workflow=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ assert.match(workflow,/test ! -e \/root\/\.gitconfig && test ! -L \/root\/\.gitconfig/);
+ assert.match(workflow,/umask 077/);
+ assert.match(workflow,/directory = \/rc012-ci-source\.git/);
+ assert.match(workflow,/chmod 600 \/root\/\.gitconfig/);
+ assert.match(workflow,/test "\$\(stat -c '%a' \/root\/\.gitconfig\)" = 600/);
+ assert.ok(workflow.includes('              (\n                # Root-only Git config'));
+ assert.ok(workflow.includes('              )\n              test "$(stat'));
+ assert.ok(!workflow.includes('directory = *'),'must not authorize all Git repositories');
+});

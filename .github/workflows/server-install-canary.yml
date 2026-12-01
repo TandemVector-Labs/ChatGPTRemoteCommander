@@ -228,6 +228,23 @@ jobs:
               test "$REMOTE_COMMANDER_REPO_URL" = file:///rc012-ci-source.git
               test -r /rc012-ci-source.git/HEAD
               test "$(< /rc012-ci-source.git/HEAD)" = "ref: refs/heads/rc012-ci-source"
+              # A file:// Git transport executes its own upload-pack process;
+              # the inline GIT_CONFIG_COUNT may not survive that subprocess.
+              # Trust ONLY this verified read-only SHA-pinned mount, using
+              # protected global Git config INSIDE the disposable container.
+              # This is not a host-wide or production safe.directory change.
+              test "$(id -u)" = 0
+              test ! -e /root/.gitconfig && test ! -L /root/.gitconfig
+              (
+                # Root-only Git config must not leak restrictive umask into
+                # the child installer: unprivileged npm qualification needs
+                # read/execute access to the disposable public code and Node.
+                umask 077
+                echo "[safe]" > /root/.gitconfig
+                echo "    directory = /rc012-ci-source.git" >> /root/.gitconfig
+                chmod 600 /root/.gitconfig
+              )
+              test "$(stat -c '%a' /root/.gitconfig)" = 600
               GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory \
               GIT_CONFIG_VALUE_0=/rc012-ci-source.git \
               bash /src/server-install-linux.sh \

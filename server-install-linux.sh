@@ -54,7 +54,7 @@ install_bootstrap_packages() {
     native_arch="$(dpkg --print-architecture)" || return 1
     [[ "$native_arch" =~ ^[a-z0-9][a-z0-9-]{0,31}$ && "$native_arch" != all ]] || return 1
     local attempt=1
-    local -a packages=(git curl unzip tar xz-utils ca-certificates python3 gpgv libx11-6 libxi6 libxkbcommon0)
+    local -a packages=(git curl unzip tar xz-utils ca-certificates python3 gpgv libx11-6 libxi6 libxkbcommon0 libatomic1)
     while ! as_root apt-get -o Acquire::Retries=3 -o APT::Update::Error-Mode=any update; do
       if (( attempt == 3 )); then
         echo 'APT_BOOTSTRAP_CATALOG_REFRESH_FAILED' >&2

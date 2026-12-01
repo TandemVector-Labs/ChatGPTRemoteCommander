@@ -108,6 +108,34 @@ try
     {
         Console.WriteLine("SKIP routing Junction test: OS symbolic-link privilege unavailable");
     }
+    // A regular state/routing leaf must not hide an aliased ancestor.
+    var dashboardReal = Path.Combine(temp, "dashboard-real");
+    var dashboardAlias = Path.Combine(temp, "dashboard-alias");
+    var dashboardState = Path.Combine(dashboardReal, "state");
+    var dashboardRouting = Path.Combine(dashboardState, "routing");
+    Directory.CreateDirectory(dashboardRouting);
+    var dashboardFile = Path.Combine(dashboardRouting, "test.json");
+    File.WriteAllText(dashboardFile, "{}");
+    Require(DashboardRoutingFiles.VerifiedRoutingDirectory(dashboardState) == dashboardRouting,
+        "ordinary dashboard state admitted");
+    try
+    {
+        Directory.CreateSymbolicLink(dashboardAlias, dashboardReal);
+        var aliasedState = Path.Combine(dashboardAlias, "state");
+        var aliasedRouting = Path.Combine(aliasedState, "routing");
+        Require(DashboardRoutingFiles.VerifiedRoutingDirectory(aliasedState) is null,
+            "dashboard routing ancestor alias denied");
+        Require(DashboardRoutingFiles.ReadJson(aliasedRouting, Path.Combine(aliasedRouting, "test.json")) is null,
+            "dashboard JSON ancestor alias denied");
+    }
+    catch (UnauthorizedAccessException) when (OperatingSystem.IsWindows())
+    {
+        Console.WriteLine("SKIP dashboard ancestor alias: OS symbolic-link privilege unavailable");
+    }
+    finally
+    {
+        if (Directory.Exists(dashboardAlias)) Directory.Delete(dashboardAlias);
+    }
     // Notion import must use the installed owner-local script, not a link
     // to an external script that would receive the credential on stdin.
     var notionLocal = Path.Combine(temp, "notion-local");
