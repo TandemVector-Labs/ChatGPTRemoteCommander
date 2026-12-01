@@ -275,6 +275,17 @@ export async function nativeRecoveryCheck({
     return true;
   }finally{unlock();}
 }
+export function nativeTunnelChildEnvironment(apiKey,source=process.env){
+  if(typeof apiKey!=='string'||!apiKey.trim())
+    throw Error('NATIVE_TUNNEL_CREDENTIAL_EMPTY');
+  // Environment names can be case-insensitive on Windows and are untrusted
+  // local values on Linux. Only this verified credential may reach the child.
+  const env=Object.fromEntries(Object.entries(source).filter(([name])=>
+    !['OPENAI_API_KEY','CONTROL_PLANE_API_KEY'].includes(name.toUpperCase())));
+  env.CONTROL_PLANE_API_KEY=apiKey;
+  return env;
+}
+
 export async function runNativeSupervisor(profile,configDir,credentialDir){
   if(!PROFILE.test(profile)||!path.isAbsolute(configDir)
     ||typeof credentialDir!=='string'||!path.isAbsolute(credentialDir))
@@ -287,8 +298,7 @@ export async function runNativeSupervisor(profile,configDir,credentialDir){
   if(!st.isFile()||st.isSymbolicLink())throw Error('NATIVE_TUNNEL_CREDENTIAL_INVALID');
   const apiKey=readPinnedFileSync(secret,65536,st,'NATIVE_TUNNEL_CREDENTIAL_INVALID').toString('utf8').trim();
   if(!apiKey)throw Error('NATIVE_TUNNEL_CREDENTIAL_EMPTY');
-  const env={...process.env,CONTROL_PLANE_API_KEY:apiKey};
-  delete env.OPENAI_API_KEY;
+  const env=nativeTunnelChildEnvironment(apiKey);
   const child=spawn(path.join(base,'tunnel','tunnel-client'),[
     'run','--profile',profile,'--profile-dir',configDir,'--log.file','stdout'
   ],{env,stdio:'inherit'});

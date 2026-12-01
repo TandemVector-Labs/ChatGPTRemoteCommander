@@ -6,7 +6,7 @@ import http from 'node:http';
 import os from 'node:os';
 import childProcess from 'node:child_process';
 import {syncBuiltinESMExports} from 'node:module';
-import {parseNativeHealthPort,parseNativeLastPoll,parseNativeControlPlaneOrigin,chooseNativeRecovery,parseNativePollObservation,nativePollObservation,nativeRecoveryCheck}
+import {parseNativeHealthPort,parseNativeLastPoll,parseNativeControlPlaneOrigin,chooseNativeRecovery,parseNativePollObservation,nativePollObservation,nativeRecoveryCheck,nativeTunnelChildEnvironment}
   from '../src/native-tunnel-supervisor-linux.mjs';
 
 const now=1_800_000_000_000;
@@ -44,6 +44,16 @@ test('watchdog state refuses an aliased home before creating owner storage',
     if(previous===undefined)delete process.env.HOME;else process.env.HOME=previous;
     fs.rmSync(root,{recursive:true,force:true});
   }
+});
+
+test('owner Tunnel child retains only one verified control-plane secret and no provider secret',()=>{
+  const env=nativeTunnelChildEnvironment('synthetic-new-control',{
+    PATH:'/synthetic/bin',control_plane_api_key:'synthetic-old-control',
+    CONTROL_PLANE_API_KEY:'synthetic-old-control',
+    OpenAI_Api_Key:'synthetic-api-key',OPENAI_API_KEY:'synthetic-api-key-2'
+  });
+  assert.deepEqual(env,{PATH:'/synthetic/bin',CONTROL_PLANE_API_KEY:'synthetic-new-control'});
+  assert.throws(()=>nativeTunnelChildEnvironment('   '),/NATIVE_TUNNEL_CREDENTIAL_EMPTY/);
 });
 
 test('native supervisor accepts only pinned IPv4 loopback health ports',()=>{
@@ -147,7 +157,8 @@ test('native package wires owner-pinned watchdog without side-channel secrets',(
   assert.match(builder,/Restart=on-failure/);
   assert.match(builder,/exec \/usr\/lib\/chatgpt-remote-commander\/runtime\/node/);
   assert.doesNotMatch(builder,/export CONTROL_PLANE_API_KEY/);
-  assert.match(src,/delete env\.OPENAI_API_KEY/);
+  assert.match(src,/nativeTunnelChildEnvironment\(apiKey\)/);
+  assert.match(src,/OPENAI_API_KEY','CONTROL_PLANE_API_KEY/);
   assert.match(src,/if\(!observation\)return false/);
   assert.match(src,/verifiedNetwork\(parseNativeControlPlaneOrigin\(config\)\)/);
   assert.match(src,/child\.kill\('SIGTERM'\)/);
