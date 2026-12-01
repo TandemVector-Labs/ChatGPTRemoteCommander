@@ -19,15 +19,25 @@ def main():
     file = pathlib.Path(sys.argv[1])
     if not file.is_absolute() or file.suffix != ".deb" or ".." in file.parts:
         raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID")
-    # Inspect exactly the file we pass to dpkg-deb. Neither a swapped leaf
-    # symlink nor a hostile PATH may select a different payload or executable.
+    # NOFOLLOW only protects the leaf: reject aliases in all ancestors too.
+    # The validated canonical file, not caller text, selects the archive.
     try:
-        fd = os.open(file, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-    except OSError:
+        canonical = file.resolve(strict=True)
+        if canonical != file:
+            raise ValueError("ALIAS")
+        before = os.lstat(canonical)
+        if not stat.S_ISREG(before.st_mode) or before.st_nlink != 1 or before.st_size < 4096:
+            raise ValueError("UNSAFE_FILE")
+        fd = os.open(canonical, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
+    except (OSError, ValueError):
         raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID") from None
     try:
         info = os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size < 4096:
+        identity = lambda st: (st.st_dev, st.st_ino, st.st_mode, st.st_nlink,
+                               st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+        if not stat.S_ISREG(info.st_mode) or identity(info) != identity(before) \
+                or canonical != file.resolve(strict=True) \
+                or identity(info) != identity(os.lstat(canonical)):
             raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID")
         proc = subprocess.Popen(
             ["/usr/bin/dpkg-deb", "--fsys-tarfile", f"/proc/self/fd/{fd}"],
