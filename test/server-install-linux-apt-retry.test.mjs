@@ -59,10 +59,10 @@ for(const [label,file,fn] of policies){
   assert.equal(r.updates.length,2);
   assert.equal(r.plans.length,1);
   assert.equal(r.effects.length,1);
-  assert.equal(r.verifications.length,11);
+  assert.equal(r.verifications.length,12);
   for(const call of [...r.plans,...r.effects]){
    assert.match(call,/--no-remove --no-install-recommends/);
-   for(const pkg of ['gpgv','libx11-6','libxi6','libxkbcommon0'])
+   for(const pkg of ['gpgv','libx11-6','libxi6','libxkbcommon0','libatomic1'])
     assert.ok(call.split(/\s+/).includes(pkg),pkg);
   }
  });
