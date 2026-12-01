@@ -12,10 +12,23 @@ const sha=(buffer)=>crypto.createHash('sha256').update(buffer).digest('hex');
 const shaFile=(file)=>sha(fs.readFileSync(file));
 const validSHA=(s)=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s);
 const getArgs=(args)=>{
- const out={};
+ const out=Object.create(null),seen=new Set();
+ if(args.length%2!==0)fail('INVALID_FLAGS');
  for(let i=0;i<args.length;i+=2){
-  if(!/^--[a-z][a-z-]*$/.test(args[i])||!args[i+1]||out[args[i].slice(2)]!==undefined)fail('INVALID_FLAGS');
-  out[args[i].slice(2)]=args[i+1];
+  const key=args[i],value=args[i+1];
+  if(typeof key!=='string'||typeof value!=='string'||!value||seen.has(key))fail('INVALID_FLAGS');
+  seen.add(key);
+  switch(key){
+   case '--root':out.root=value;break;
+   case '--candidate':out.candidate=value;break;
+   case '--backup':out.backup=value;break;
+   case '--out':out.out=value;break;
+   case '--old-sha':out['old-sha']=value;break;
+   case '--new-sha':out['new-sha']=value;break;
+   case '--plan':out.plan=value;break;
+   case '--sha':out.sha=value;break;
+   default:fail('INVALID_FLAGS');
+  }
  }
  return out;
 };

@@ -90,6 +90,25 @@ test('invalid app identity fails before package generation',()=>{
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
+test('unknown, prototype and repeated CLI keys are denied before plugin creation',()=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc-device-plugin-denied-'));
+  try{
+    const out=path.join(tmp,'plugin');
+    const common=['--template',template,'--output',out,'--zip',path.join(tmp,'plugin.zip'),
+      '--app-id','asdk_app_TESTDEVICE123'];
+    for(const flags of [
+      ['--__proto__','unsafe'],['--constructor','unsafe'],
+      ['--template',template],['--fingerprint','abcd1234','--fingerprint','abcd1234'],
+      ['--future-unsafe','1']
+    ]){
+      const denied=spawnSync(process.execPath,[generator,...common,...flags],{encoding:'utf8'});
+      assert.notEqual(denied.status,0,flags.join(' '));
+      assert.match(denied.stderr,/invalid or duplicate argument|unexpected argument/);
+      assert.equal(fs.existsSync(out),false,'invalid keys must not publish files');
+    }
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
 test('explicit owner-local identity map formats the Plugin name without renaming technical routes',()=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc-device-plugin-identity-'));
   const identityFile=path.join(tmp,'identities.json');
