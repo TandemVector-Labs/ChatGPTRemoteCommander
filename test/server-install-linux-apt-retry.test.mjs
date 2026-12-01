@@ -144,3 +144,44 @@ test('host-neutral Docker canary policy keeps protected Git config scoped',()=>{
  assert.ok(workflow.includes('              )\n              test "$(stat'));
  assert.ok(!workflow.includes('directory = *'),'must not authorize all Git repositories');
 });
+
+// The host's immutable SHA-verified offline source is the only trusted Git
+// authority. Docker's protected /root/.gitconfig authorizes exactly that path.
+test('Docker canary binds protected Git trust to host fsck and one read-only bare snapshot',()=>{
+ const source=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ const start=source.indexOf('      - name: Exercise Linux bootstrap in clean Ubuntu container');
+ assert.ok(start>0);
+ const outer=source.slice(0,start),body=source.slice(start);
+ assert.match(body,/-v "\$RC_CI_BARE_SOURCE:\/rc012-ci-source\.git:ro"/);
+ assert.match(body,/test "\$\(< \/rc012-ci-source\.git\/HEAD\)" = "ref: refs\/heads\/rc012-ci-source"/);
+ assert.match(body,/test ! -e \/root\/\.gitconfig && test ! -L \/root\/\.gitconfig/);
+ assert.match(body,/directory = \/rc012-ci-source\.git/);
+ assert.match(body,/chmod 600 \/root\/\.gitconfig/);
+ assert.match(outer,/git --git-dir="\$bare" rev-parse HEAD/);
+ assert.match(outer,/git --git-dir="\$bare" rev-list --count --all/);
+ assert.match(outer,/git --git-dir="\$bare" fsck --strict --no-reflogs --no-progress/);
+ assert.match(outer,/test ! -e "\$bare\/objects\/info\/alternates"/);
+ assert.doesNotMatch(body,/git config --system.*safe\.directory|safe\.directory[ =]+\*/);
+ assert.doesNotMatch(body,/git --git-dir=\/rc012-ci-source\.git/);
+ assert.ok(body.indexOf('test -r /rc012-ci-source.git/HEAD') < body.indexOf('test ! -e /root/.gitconfig'));
+ assert.ok(body.indexOf('chmod 600 /root/.gitconfig') < body.indexOf('bash /src/server-install-linux.sh'));
+});
+
+// Regression for an Ubuntu CDN mirror refresh in the disposable container.
+// A mismatched signed Packages index may be retried; an incomplete catalog
+// must never permit a package install or disable apt/digest/TLS verification.
+test('Linux disposable canary retries only signed APT metadata and fails closed',()=>{
+ const source=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ const start=source.indexOf('      - name: Exercise Linux bootstrap in clean Ubuntu container');
+ assert.ok(start>0);
+ const body=source.slice(start);
+ assert.match(body,/catalog_ready=0/);
+ assert.match(body,/for attempt in 1 2 3; do/);
+ assert.match(body,/if apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=45 -o Acquire::https::CaInfo=\/run\/rc012-ci-host-ca\.crt -o APT::Update::Error-Mode=any update; then/);
+ assert.match(body,/catalog_ready=1/);
+ assert.match(body,/test "\$catalog_ready" = 1 \|\| \{ echo RC012_CI_SIGNED_APT_CATALOG_UNAVAILABLE/);
+ assert.doesNotMatch(body,/--allow-unauthenticated|AllowInsecureRepositories|Verify-Peer=false|Verify-Host=false|GIT_SSL_NO_VERIFY/);
+ assert.ok(body.indexOf('Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg') < body.indexOf('catalog_ready=0'));
+ assert.ok(body.indexOf('catalog_ready=0') < body.indexOf('DEBIAN_FRONTEND=noninteractive apt-get'));
+ assert.ok(body.indexOf('test "$catalog_ready" = 1') < body.indexOf('DEBIAN_FRONTEND=noninteractive apt-get'));
+});
