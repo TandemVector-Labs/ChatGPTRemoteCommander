@@ -119,3 +119,22 @@ test('Linux disposable server canary admits only the pinned read-only bare snaps
  assert.ok(body.indexOf('test -r /rc012-ci-source.git/HEAD') < body.indexOf('git config --global --add safe.directory'));
  assert.ok(body.indexOf('git config --global --add safe.directory') < body.indexOf('bash /src/server-install-linux.sh'));
 });
+
+// Regression for an Ubuntu CDN mirror refresh in the disposable container.
+// A mismatched signed Packages index may be retried; an incomplete catalog
+// must never permit a package install or disable apt/digest/TLS verification.
+test('Linux disposable canary retries only signed APT metadata and fails closed',()=>{
+ const source=readFileSync('.github/workflows/server-install-canary.yml','utf8');
+ const start=source.indexOf('      - name: Exercise Linux bootstrap in clean Ubuntu container');
+ assert.ok(start>0);
+ const body=source.slice(start);
+ assert.match(body,/catalog_ready=0/);
+ assert.match(body,/for attempt in 1 2 3; do/);
+ assert.match(body,/if apt-get -o Acquire::Retries=3 -o Acquire::https::Timeout=45 -o Acquire::https::CaInfo=\/run\/rc012-ci-host-ca\.crt -o APT::Update::Error-Mode=any update; then/);
+ assert.match(body,/catalog_ready=1/);
+ assert.match(body,/test "\$catalog_ready" = 1 \|\| \{ echo RC012_CI_SIGNED_APT_CATALOG_UNAVAILABLE/);
+ assert.doesNotMatch(body,/--allow-unauthenticated|AllowInsecureRepositories|Verify-Peer=false|Verify-Host=false|GIT_SSL_NO_VERIFY/);
+ assert.ok(body.indexOf('Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg') < body.indexOf('catalog_ready=0'));
+ assert.ok(body.indexOf('catalog_ready=0') < body.indexOf('DEBIAN_FRONTEND=noninteractive apt-get'));
+ assert.ok(body.indexOf('test "$catalog_ready" = 1') < body.indexOf('DEBIAN_FRONTEND=noninteractive apt-get'));
+});
