@@ -27,7 +27,8 @@ export function parseArgs(args){
     const at=input.indexOf('='),key=input.slice(0,at),value=input.slice(at+1);
     if(at<=0||!value||!['--v2-repo','--commit'].includes(key)
       ||Object.hasOwn(result,key))fail('V101_INTEROP_ARGUMENT_INVALID');
-    result[key]=value;
+    if(key==='--v2-repo')result['--v2-repo']=value;
+    else result['--commit']=value;
   }
   if(!path.isAbsolute(result['--v2-repo'])||!SHA.test(result['--commit']))
     fail('V101_INTEROP_PIN_REQUIRED');
@@ -119,7 +120,9 @@ export function parseCandidateArgs(args){
     const k=s.slice(0,s.indexOf('=')),v=s.slice(s.indexOf('=')+1);
     if(!['--candidate-root','--minimum-version','--source-sha256'].includes(k)
        ||s.indexOf('=')<1||!v||Object.hasOwn(values,k))fail('V101_CANDIDATE_ARGUMENTS_INVALID');
-    values[k]=v;
+    if(k==='--candidate-root')values['--candidate-root']=v;
+    else if(k==='--minimum-version')values['--minimum-version']=v;
+    else values['--source-sha256']=v;
   }
   if(!path.isAbsolute(values['--candidate-root']??''))fail('V101_CANDIDATE_ROOT_ABSOLUTE_REQUIRED');
   versionParts(values['--minimum-version']);

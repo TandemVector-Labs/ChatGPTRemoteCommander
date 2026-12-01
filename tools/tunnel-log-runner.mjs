@@ -332,13 +332,12 @@ writeStatus(true, { lastRotationReason: rotations ? 'startup-legacy-oversize' : 
 
 const exe = cfg.executable;
 const args = cfg.child;
-const childEnv = { ...process.env };
 // The tunnel needs its control-plane credential, not a provider API key.
-// Filter before spawning; deleting from this object afterwards cannot
-// revoke the environment already copied into the child process.
-for (const key of Object.keys(childEnv)) {
-  if (key.toUpperCase() === 'OPENAI_API_KEY') delete childEnv[key];
-}
+// Filtering before spawn avoids mutating untrusted dynamic property names and
+// prevents mixed-case provider keys from crossing the process boundary.
+const childEnv = Object.fromEntries(Object.entries(process.env).filter(
+  ([key]) => key.toUpperCase() !== 'OPENAI_API_KEY'
+));
 child = spawn(exe, args, {
   stdio: ['ignore', 'pipe', 'pipe'],
   shell: false,

@@ -72,7 +72,8 @@ export function parseArgs(args){
    const i=arg.indexOf('='),key=arg.slice(0,i),value=arg.slice(i+1);
    if(!['--qa-root','--output'].includes(key)||!value||Object.hasOwn(v,key))
      fail('V012_OVERLAY_ARGS_INVALID');
-   v[key]=value;
+   if(key==='--qa-root')v['--qa-root']=value;
+   else v['--output']=value;
  }
  if(!path.isAbsolute(v['--qa-root'])||!path.isAbsolute(v['--output']))
    fail('V012_OVERLAY_ABSOLUTE_PATHS_REQUIRED');
