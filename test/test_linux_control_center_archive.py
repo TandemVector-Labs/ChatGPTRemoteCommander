@@ -105,6 +105,27 @@ class LinuxGtkPreviewArchiveTests(unittest.TestCase):
                     module.pack(output)
             self.assertFalse(output.exists())
 
+    def test_refuse_symlinked_output_ancestor_without_creating_archive(self):
+        spec = importlib.util.spec_from_file_location("rc_gtk_preview_parent_guard", BUILDER)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with tempfile.TemporaryDirectory(prefix="rc-gtk-ancestor-") as t:
+            root = pathlib.Path(t)
+            actual = root / "actual"
+            actual.mkdir()
+            alias = root / "alias"
+            alias.symlink_to(actual, target_is_directory=True)
+            original = module.checked_git
+            def clean_fixture_git(*args):
+                if args[:2] == ("status", "--porcelain"):
+                    return ""
+                return original(*args)
+            with patch.object(module, "checked_git", side_effect=clean_fixture_git):
+                # The parent guard must reject the alias before any ZIP write.
+                with self.assertRaisesRegex(ValueError, "OUTPUT_DIRECTORY_MISSING_OR_SYMLINK"):
+                    module.pack(alias / "preview.zip")
+            self.assertFalse((actual / "preview.zip").exists())
+
     def test_refuse_existing_output_and_symlink(self):
         with tempfile.TemporaryDirectory(prefix="rc-gtk-negative-") as t:
             root = pathlib.Path(t)
