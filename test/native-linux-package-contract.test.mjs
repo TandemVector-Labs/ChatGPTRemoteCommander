@@ -69,7 +69,7 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     const bin=path.join(tmp,'bin');
     fs.mkdirSync(bin);
     const curl=path.join(bin,'curl');
-    fs.writeFileSync(curl,"#!/bin/sh\nn=0\ntest -f \"$RC_COUNTER\" && n=\"$(cat \"$RC_COUNTER\")\"\nn=$((n+1))\nprintf %s \"$n\" > \"$RC_COUNTER\"\ndest='\nwhile test \"$#\" -gt 0; do\n  if test \"$1\" = --output; then dest=\"$2\"; shift 2; else shift; fi\ndone\nif { test \"$RC_MODE\" = one618 && test \"$n\" = 1; } || test \"$RC_MODE\" = always618; then printf 618; exit 22; fi\nif test \"$RC_MODE\" = always403; then printf 403; exit 22; fi\nprintf fixture > \"$dest\"\nprintf 200\n",{mode:0o755});
+    fs.writeFileSync(curl,"#!/bin/sh\nn=0\ntest -f \"$RC_COUNTER\" && n=\"$(cat \"$RC_COUNTER\")\"\nn=$((n+1))\nprintf %s \"$n\" > \"$RC_COUNTER\"\ndest=''\nwhile test \"$#\" -gt 0; do\n  if test \"$1\" = --output; then dest=\"$2\"; shift 2; else shift; fi\ndone\nif { test \"$RC_MODE\" = one618 && test \"$n\" = 1; } || test \"$RC_MODE\" = always618; then printf 618; exit 22; fi\nif test \"$RC_MODE\" = always403; then printf 403; exit 22; fi\nprintf fixture > \"$dest\"\nprintf 200\n",{mode:0o755});
     const counter=path.join(tmp,'count'),output=path.join(tmp,'artifact');
     const base='https://nodejs.org/dist/v26.14.0';
     const prelude=['set -euo pipefail','BASE='+base,
