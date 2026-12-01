@@ -90,6 +90,28 @@ test('invalid app identity fails before package generation',()=>{
   }finally{fs.rmSync(tmp,{recursive:true,force:true});}
 });
 
+
+test('CLI rejects duplicate, unknown and prototype-property flags before output',()=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc-device-plugin-flags-'));
+  const out=path.join(tmp,'plugin'),zip=path.join(tmp,'plugin.zip');
+  const required=['--template',template,'--output',out,'--zip',zip,
+    '--app-id','asdk_app_TESTDEVICE123','--fingerprint','12345678'];
+  try{
+    for(const bad of [
+      ['--constructor','x'],['--__proto__','x'],['--toString','x'],
+      ['--unknown','x'],['--template',template],['--profile','default','--profile','other'],
+      ['--help','--help']
+    ]){
+      const denied=spawnSync(process.execPath,[generator,...required,...bad],{encoding:'utf8'});
+      assert.notEqual(denied.status,0,bad.join(' '));
+      assert.match(denied.stderr,/^(?:unexpected|duplicate) argument:/m);
+      assert.equal(denied.stdout,'');
+      assert.equal(fs.existsSync(out),false);
+      assert.equal(fs.existsSync(zip),false);
+    }
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
 test('explicit owner-local identity map formats the Plugin name without renaming technical routes',()=>{
   const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc-device-plugin-identity-'));
   const identityFile=path.join(tmp,'identities.json');
