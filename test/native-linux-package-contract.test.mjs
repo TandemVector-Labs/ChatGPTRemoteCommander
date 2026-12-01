@@ -56,6 +56,47 @@ test('root Linux installer never runs synthetic MCP qualification with an elevat
 
 const linuxOnlyTest = process.platform === 'linux' ? test : test.skip;
 
+linuxOnlyTest('native DEB permission inspector rejects alias ancestry without refusing valid package',()=>{
+  const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'rc012-deb-permissions-'));
+  const check=path.join(root,'tools','verify-native-package-permissions.py');
+  try{
+    const base=path.join(tmp,'base');
+    const control=path.join(base,'DEBIAN');
+    const contents=path.join(base,'usr','share','rc012');
+    fs.mkdirSync(control,{recursive:true});
+    // dpkg-deb requires an explicit 0755 control directory even under umask 077.
+    fs.chmodSync(control,0o755);
+    fs.mkdirSync(contents,{recursive:true});
+    fs.writeFileSync(path.join(control,'control'),[
+      'Package: rc012-package-permission-fixture','Version: 0.1.0',
+      'Architecture: all','Maintainer: QA <qa@example.invalid>',
+      'Description: read-only permission fixture',''
+    ].join('\n'));
+    for(let i=0;i<101;i++)fs.writeFileSync(
+      path.join(contents,'file-'+i),randomBytes(128),{mode:0o644});
+    const deb=path.join(tmp,'valid.deb');
+    const build=spawnSync('/usr/bin/dpkg-deb',['--build',base,deb],{
+      encoding:'utf8',timeout:15000});
+    assert.equal(build.status,0,build.stderr);
+    assert.ok(fs.statSync(deb).size>=4096);
+    const inspect=file=>spawnSync('python3',[check,file],{
+      encoding:'utf8',timeout:15000});
+    const allowed=inspect(deb);
+    assert.equal(allowed.status,0,allowed.stderr);
+    assert.match(allowed.stdout,/RC012_PACKAGE_CONTENT_PERMISSIONS_PASS/);
+    const alias=path.join(tmp,'alias');
+    fs.symlinkSync(tmp,alias,'dir');
+    const denied=inspect(path.join(alias,'valid.deb'));
+    assert.notEqual(denied.status,0,'symlink ancestor must not redirect package selection');
+    assert.match(denied.stderr,/RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID/);
+    const hard=path.join(tmp,'hard.deb');fs.linkSync(deb,hard);
+    const linked=inspect(deb);
+    assert.notEqual(linked.status,0);
+    assert.match(linked.stderr,/RC012_PACKAGE_PERMISSIONS_ARCHIVE_INVALID/);
+  }finally{fs.rmSync(tmp,{recursive:true,force:true});}
+});
+
+
 linuxOnlyTest('one native Linux package installs one dpkg-owned code root shared by all owner profiles',()=>{
   assert.equal(spawnSync('bash',['-n',builderPath]).status,0);
   assert.match(source,/dpkg-deb --root-owner-group --build/);

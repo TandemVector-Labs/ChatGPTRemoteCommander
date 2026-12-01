@@ -63,15 +63,26 @@ def scan_zip(data: bytes, context: str, depth: int = 0) -> int:
 
 
 def scan_release(root: Path) -> tuple[int, int]:
-    if not root.is_dir() or root.is_symlink():
-        raise ValueError("release directory must exist and not be a symlink")
+    # The release location can be relative for local tools; bind it once to
+    # a canonical, existing directory. Reject symlink aliases in any ancestor.
+    root = root if root.is_absolute() else Path.cwd() / root
+    try:
+        canonical_root = root.resolve(strict=True)
+    except OSError as exc:
+        raise ValueError("release directory cannot be verified") from exc
+    if canonical_root != root or not root.is_dir() or root.is_symlink():
+        raise ValueError("release directory must be canonical and not a symlink")
     assets = 0
     zip_entries = 0
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root).as_posix()
         validate_path(rel, str(root))
-        if p.is_symlink():
-            raise ValueError(f"symlink in public artifact directory: {rel}")
+        try:
+            canonical = p.resolve(strict=True)
+        except OSError as exc:
+            raise ValueError(f"unverified public artifact path: {rel}") from exc
+        if canonical != p or not canonical.is_relative_to(root) or p.is_symlink():
+            raise ValueError(f"symlink or alias in public artifact directory: {rel}")
         if p.is_dir():
             continue
         if not p.is_file():
@@ -98,6 +109,17 @@ def self_test() -> None:
         (root / "plugin-template.zip").write_bytes(good)
         (root / "installer.zip").write_bytes(zipped({"plugin-template.zip": good}))
         assert scan_release(root) == (2, 3), "expected nested public skill"
+        alias = root / "aliased-release"
+        alias.symlink_to(root, target_is_directory=True)
+        try:
+            try:
+                scan_release(alias)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("symlinked release root was allowed")
+        finally:
+            alias.unlink()
         for invalid in (
             "extensions/secret/agent.json",
             "skills/comsol/SKILL.md",
