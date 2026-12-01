@@ -144,8 +144,20 @@ def main():
         "externalNodeProcessesTouched": False, "root": str(sandbox)
     }
     payload = json.dumps(record, indent=2) + "\n"
-    with receipt.open("x", encoding="utf-8") as output:
-        output.write(payload)
+    # Do not reopen an owner-selected path after its identity check.
+    # Bind the exclusive CI receipt write to the verified sandbox directory.
+    directory_fd = os.open(sandbox, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        opened = os.fstat(directory_fd)
+        current = os.stat(sandbox, follow_symlinks=False)
+        if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
+            raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
+        fd = os.open("CLEANUP_V025C.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=directory_fd)
+        with os.fdopen(fd, "wb") as output:
+            output.write(payload.encode("utf-8"))
+    finally:
+        os.close(directory_fd)
     print("V025C_CLEANUP_STATUS=" + record["status"] + " receiptSha="
           + hashlib.sha256(payload.encode("utf-8")).hexdigest())
     if after:
