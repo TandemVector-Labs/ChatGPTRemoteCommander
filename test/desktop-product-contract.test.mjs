@@ -173,6 +173,19 @@ test('workflow CLI opens a real store from full Commander config and expands env
     const result=JSON.parse(run.stdout);
     assert.equal(result.scheduler,true);
     assert.equal(result.oneWriterPerRoot,true);
+    // A caller-supplied config alias must not redirect workflow authority.
+    const alias=path.join(dir,'config-alias.json');
+    try{
+      fs.symlinkSync(config,alias,'file');
+      const denied=spawnSync(process.execPath,[path.join(root,'tools','workflow-cli.mjs'),alias,'status'],{
+        encoding:'utf8',env:{...process.env,RC_CLI_TEST_ROOT:projectRoot}
+      });
+      assert.notEqual(denied.status,0);
+      assert.match(denied.stderr,/HOST_CONFIG_PATH_UNTRUSTED/);
+    }catch(error){
+      if(process.platform!=='win32'||error.code!=='EPERM')throw error;
+    }
+
   }finally{
     fs.rmSync(dir,{recursive:true,force:true,maxRetries:4,retryDelay:50});
   }

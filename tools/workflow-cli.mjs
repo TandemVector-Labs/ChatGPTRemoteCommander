@@ -1,6 +1,7 @@
 // Local read/export helper; no execution and no project creation from CLI.
 import fs from 'node:fs';
 import path from 'node:path';
+import {readBoundHostConfiguration} from '../src/file-write-guard.mjs';
 import { createHash } from 'node:crypto';
 import { WorkflowStore } from '../src/workflow-store.mjs';
 import { deriveCapabilitySet } from '../src/capability-profile.mjs';
@@ -21,7 +22,9 @@ if(!configPath || !['list','get','resume','export','status'].includes(action)) {
 
 let store;
 try {
-  const configText=fs.readFileSync(configPath,'utf8');
+  // Config is a control-plane input: bind bytes to one no-alias, single-link
+  // file and recheck identity around the read instead of following CLI paths.
+  const {configRaw: configText}=await readBoundHostConfiguration({explicitConfigPath:configPath});
   const cfg=JSON.parse(configText);
   const settings=cfg.durableWorkflows;
   if(settings?.enabled!==true || typeof settings.directory!=='string') throw Error('WORKFLOW_CLI_CONFIG_REQUIRED');
