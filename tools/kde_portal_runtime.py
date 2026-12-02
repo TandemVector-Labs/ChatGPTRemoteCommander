@@ -24,6 +24,20 @@ from kde_emergency_stop import EmergencyStop
 # request-selected file whose name happens to end with var/GUI_STOP.
 PROJECT_STOP = Path(__file__).resolve().parent.parent / "var" / "GUI_STOP"
 
+# An XAUTHORITY path is an identity request from the login environment.
+# Only the kernel-provided names of entries in the already-open directory may
+# reach os.open(). String comparison checks the caller's requested component;
+# no tainted path component is handed to the filesystem API.
+def _kernel_xauth_entry(parent_fd, requested):
+    with os.scandir(parent_fd) as entries:
+        for count, item in enumerate(entries):
+            if count >= 32768:
+                raise ValueError("X11_OWNER_XAUTHORITY_TOO_MANY_ENTRIES")
+            if item.name == requested:
+                return item.name
+    raise ValueError("X11_OWNER_XAUTHORITY_MISSING")
+
+
 # Linux/X11 owner-window enumeration. Read-only metadata; never focuses a window.
 # On Wayland this method returns no window enumeration rather than bypassing portals.
 # XAUTHORITY originates in a login environment, which can contain attacker-
@@ -41,10 +55,12 @@ def _pinned_owner_xauthority(raw):
     leaf_fd = None
     try:
         for part in components[:-1]:
-            child_fd = os.open(part, directory_flags, dir_fd=root_fd)
+            selected = _kernel_xauth_entry(root_fd, part)
+            child_fd = os.open(selected, directory_flags, dir_fd=root_fd)
             os.close(root_fd)
             root_fd = child_fd
-        leaf_fd = os.open(components[-1], os.O_RDONLY | os.O_NOFOLLOW |
+        selected = _kernel_xauth_entry(root_fd, components[-1])
+        leaf_fd = os.open(selected, os.O_RDONLY | os.O_NOFOLLOW |
                           os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=root_fd)
         info = os.fstat(leaf_fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or

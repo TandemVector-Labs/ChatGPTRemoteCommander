@@ -37,7 +37,19 @@ def main():
         # A symlinked ancestor or renamed path must never redirect selection.
         if os.path.realpath(f"/proc/self/fd/{parent_fd}") != str(file.parent):
             raise ValueError("UNTRUSTED_PARENT")
-        fd = os.open(file.name, os.O_RDONLY | os.O_NOFOLLOW |
+        # Select the actual archive entry from the pinned parent descriptor.
+        # The externally chosen basename is only compared, not passed to open().
+        selected = None
+        with os.scandir(parent_fd) as entries:
+            for count, entry in enumerate(entries):
+                if count >= 32768:
+                    raise ValueError("TOO_MANY_PACKAGE_ENTRIES")
+                if entry.name == file.name:
+                    selected = entry.name
+                    break
+        if selected is None:
+            raise ValueError("PACKAGE_ENTRY_MISSING")
+        fd = os.open(selected, os.O_RDONLY | os.O_NOFOLLOW |
                      os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent_fd)
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or

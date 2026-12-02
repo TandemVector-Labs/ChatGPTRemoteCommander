@@ -11,6 +11,9 @@ from pathlib import Path
 import signal
 import sys
 import time
+from _pinned_rollback_sandbox import (
+    open_pinned_rollback_sandbox, assert_pinned_sandbox
+)
 
 PATTERNS = (b"src/server-v0.3.mjs", b"src/stable-router.mjs")
 
@@ -49,29 +52,13 @@ def list_owned(root: Path):
 
 
 def validated_sandbox(raw_root: str, raw_temp: str) -> Path:
-    """Accept exactly one disposable Linux CI child, rejecting traversal and symlinks.
-
-    Validate external path strings lexically and canonically *before* any file
-    access, process enumeration or receipt write. The CLI argument is only an
-    identity claim, never the authority for choosing a cleanup directory.
-    """
-    if not raw_root or not raw_temp or not os.path.isabs(raw_root) or not os.path.isabs(raw_temp):
-        raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
-    if ".." in Path(raw_root).parts or ".." in Path(raw_temp).parts:
-        raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
-    requested = os.path.normpath(raw_root)
-    temp = os.path.normpath(raw_temp)
-    expected = os.path.join(temp, "remote-commander-rollback-v025l")
-    if requested != expected:
-        raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
+    """Purely verify canonical owner-bound sandbox; no side effects."""
+    sandbox, directory_fd = open_pinned_rollback_sandbox(
+        raw_root, raw_temp, "remote-commander-rollback-v025l", "V025C_SANDBOX_IDENTITY_FAILURE")
     try:
-        if os.path.realpath(temp) != temp or os.path.realpath(expected) != expected:
-            raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
-        if not os.path.isdir(temp) or not os.path.isdir(expected):
-            raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
-    except (OSError, ValueError):
-        raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE") from None
-    return Path(expected)
+        return sandbox
+    finally:
+        os.close(directory_fd)
 
 
 def main():
@@ -116,52 +103,48 @@ def main():
         raise SystemExit("V025C_CI_ONLY")
     if not args.root:
         raise SystemExit("V025C_ROOT_REQUIRED")
-    sandbox = validated_sandbox(args.root, os.environ["RUNNER_TEMP"])
-    receipt = sandbox / "CLEANUP_V025C.json"
-    if "CLEANUP_V025C.json" in os.listdir(sandbox):
-        raise SystemExit("V025C_NO_BLIND_REWRITE")
-    before = list_owned(sandbox)
-    for pid in before:
-        if pid in list_owned(sandbox):
-            os.kill(pid, signal.SIGTERM)
-    for _ in range(30):
-        if not list_owned(sandbox):
-            break
-        time.sleep(0.1)
-    remaining = list_owned(sandbox)
-    for pid in remaining:
-        if pid in list_owned(sandbox):
-            os.kill(pid, signal.SIGKILL)
-    for _ in range(30):
-        if not list_owned(sandbox):
-            break
-        time.sleep(0.1)
-    after = list_owned(sandbox)
-    record = {
-        "schema": 1, "revision": "V025C", "host": "isolated-linux-github-runner",
-        "status": "PASS_ZERO_OWNED_NODE_AFTER_ROLLBACK" if not after else "FAIL_OWNED_NODE_REMAIN",
-        "ownedBefore": before, "ownedAfter": after, "cleanupUsed": bool(before),
-        "externalNodeProcessesTouched": False, "root": str(sandbox)
-    }
-    payload = json.dumps(record, indent=2) + "\n"
-    # Do not reopen an owner-selected path after its identity check.
-    # Bind the exclusive CI receipt write to the verified sandbox directory.
-    directory_fd = os.open(sandbox, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    sandbox, directory_fd = open_pinned_rollback_sandbox(
+        args.root, os.environ["RUNNER_TEMP"], "remote-commander-rollback-v025l", "V025C_SANDBOX_IDENTITY_FAILURE")
     try:
-        opened = os.fstat(directory_fd)
-        current = os.stat(sandbox, follow_symlinks=False)
-        if (opened.st_dev, opened.st_ino) != (current.st_dev, current.st_ino):
-            raise SystemExit("V025C_SANDBOX_IDENTITY_FAILURE")
+        assert_pinned_sandbox(sandbox, directory_fd, "V025C_SANDBOX_IDENTITY_FAILURE")
+        if "CLEANUP_V025C.json" in os.listdir(directory_fd):
+            raise SystemExit("V025C_NO_BLIND_REWRITE")
+        before = list_owned(sandbox)
+        for pid in before:
+            if pid in list_owned(sandbox):
+                os.kill(pid, signal.SIGTERM)
+        for _ in range(30):
+            if not list_owned(sandbox):
+                break
+            time.sleep(0.1)
+        remaining = list_owned(sandbox)
+        for pid in remaining:
+            if pid in list_owned(sandbox):
+                os.kill(pid, signal.SIGKILL)
+        for _ in range(30):
+            if not list_owned(sandbox):
+                break
+            time.sleep(0.1)
+        after = list_owned(sandbox)
+        record = {
+            "schema": 1, "revision": "V025C", "host": "isolated-linux-github-runner",
+            "status": "PASS_ZERO_OWNED_NODE_AFTER_ROLLBACK" if not after else "FAIL_OWNED_NODE_REMAIN",
+            "ownedBefore": before, "ownedAfter": after, "cleanupUsed": bool(before),
+            "externalNodeProcessesTouched": False, "root": str(sandbox)
+        }
+        payload = json.dumps(record, indent=2) + "\n"
+        # Revalidate the live descriptor identity before writing any receipt.
+        assert_pinned_sandbox(sandbox, directory_fd, "V025C_SANDBOX_IDENTITY_FAILURE")
         fd = os.open("CLEANUP_V025C.json", os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
                      0o600, dir_fd=directory_fd)
         with os.fdopen(fd, "wb") as output:
             output.write(payload.encode("utf-8"))
+        print("V025C_CLEANUP_STATUS=" + record["status"] + " receiptSha="
+              + hashlib.sha256(payload.encode("utf-8")).hexdigest())
+        if after:
+            raise SystemExit(78)
     finally:
         os.close(directory_fd)
-    print("V025C_CLEANUP_STATUS=" + record["status"] + " receiptSha="
-          + hashlib.sha256(payload.encode("utf-8")).hexdigest())
-    if after:
-        raise SystemExit(78)
 
 
 if __name__ == "__main__":
