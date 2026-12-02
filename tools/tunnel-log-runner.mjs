@@ -79,10 +79,14 @@ function ownerTunnelProfilePath(profile) {
   // Linux follows the same XDG_CONFIG_HOME rule as autostart-linux.sh.
   let directory;
   if (process.platform === 'win32') {
+    const home = os.homedir();
+    if (!path.isAbsolute(home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
+    const roaming = path.join(home, 'AppData', 'Roaming');
     const appData = process.env.APPDATA;
-    if (typeof appData !== 'string' || !path.isAbsolute(appData))
+    if (typeof appData !== 'string' || !path.isAbsolute(appData)
+        || path.resolve(appData).toLowerCase() !== path.resolve(roaming).toLowerCase())
       fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
-    directory = path.join(appData, 'tunnel-client');
+    directory = path.join(roaming, 'tunnel-client');
   } else {
     const home = os.homedir();
     if (!path.isAbsolute(home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
@@ -93,7 +97,21 @@ function ownerTunnelProfilePath(profile) {
     directory = path.join(configRoot, 'tunnel-client');
   }
   const root = path.resolve(directory);
-  const target = path.resolve(root, profile + '.yaml');
+  // Resolve only an existing direct child of the owner profile directory. The
+  // selected directory entry, not a caller-built path, supplies the filename.
+  // The pinned host-config reader still verifies alias, inode, size and race.
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); }
+  catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
+  const wanted = profile + '.yaml';
+  const matches = entries.filter(entry => entry.isFile()
+    && (process.platform === 'win32'
+      ? entry.name.toLowerCase() === wanted.toLowerCase()
+      : entry.name === wanted));
+  if (matches.length !== 1) fail('TUNNEL_PROFILE_NOT_FOUND');
+  const leaf = matches[0].name;
+  if (path.basename(leaf) !== leaf) fail('TUNNEL_PROFILE_INVALID');
+  const target = path.resolve(root, leaf);
   if (path.dirname(target) !== root) fail('TUNNEL_PROFILE_INVALID');
   return target;
 }

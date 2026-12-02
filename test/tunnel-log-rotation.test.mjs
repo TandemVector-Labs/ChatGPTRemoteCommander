@@ -83,7 +83,7 @@ test('logger forwards only the verified credential and explicit profile environm
  t.after(()=>rm(dir,{recursive:true,force:true}));
  const home=path.join(dir,'home');
  const configRoot=process.platform==='win32'
-  ? path.join(dir,'private-roaming') : path.join(home,'custom-xdg');
+  ? path.join(home,'AppData','Roaming') : path.join(home,'custom-xdg');
  const profileDir=path.join(configRoot,'tunnel-client');
  fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
  const profile=path.join(profileDir,'owner.yaml');
@@ -210,9 +210,11 @@ test('logger rejects path-like profile ids, relative XDG roots and caller-suppli
     {args:['--profile','../outside'], code:/TUNNEL_PROFILE_INVALID/, env:{}},
     {args:['--profile-file',path.join(dir,'outside.yaml')], code:/unknown argument: --profile-file/, env:{}}
   ];
-  if (process.platform === 'win32')
+  if (process.platform === 'win32') {
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{APPDATA:'relative-roaming'}});
-  else
+    cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/,
+      env:{APPDATA:path.join(dir,'other-owners-roaming')}});
+  } else
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{XDG_CONFIG_HOME:'relative-config'}});
   for (const item of cases) {
     const result = await run([runner, '--log-file', log, '--status-file', status,
@@ -338,7 +340,7 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   const status = path.join(dir, 'status.json');
   const home = path.join(dir, 'home');
   const configRoot = process.platform === 'win32'
-    ? path.join(dir, 'private-roaming') : path.join(home, 'custom-xdg');
+    ? path.join(home, 'AppData', 'Roaming') : path.join(home, 'custom-xdg');
   const profileDir = path.join(configRoot, 'tunnel-client');
   fs.mkdirSync(profileDir, {recursive:true, mode:0o700});
   await import('node:fs/promises').then(({writeFile}) => writeFile(path.join(profileDir, 'owner.yaml'),
