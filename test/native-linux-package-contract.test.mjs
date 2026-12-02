@@ -125,11 +125,15 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     const base='https://nodejs.org/dist/v26.14.0';
     const prelude=['set -euo pipefail','BASE='+base,
       'NODE_ASSET=node-v26.14.0-linux-x64.tar.xz',helper];
-    // Never concatenate caller-controlled fixture URL into `bash -c` source.
-    // Pass the URL as data through the environment and quote its expansion.
-    // This also exercises real downloader URL validation and fail-closed paths.
-    const run=(mode,url)=>spawnSync('bash',['-c',[...prelude,
-      'download_pinned_node "$RC_INPUT_URL" "$RC_OUTPUT" 3'].join('\n')],{
+    // Keep extracted, source-controlled Bash function out of command-line args:
+    // CodeQL cannot treat dynamically assembled bash -c text as a safe command.
+    // This exclusive private script holds the test body; the URL remains quoted data.
+    const script=path.join(tmp,'probe.sh');
+    fs.writeFileSync(script,[...prelude,
+      'download_pinned_node "$RC_INPUT_URL" "$RC_OUTPUT" 3'].join('\n')+'\n',
+      {flag:'wx',mode:0o700});
+    assert.equal(fs.statSync(script).mode & 0o077,0,'probe script must be owner-private');
+    const run=(mode,url)=>spawnSync('bash',[script],{
       encoding:'utf8',timeout:6000,
       env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,
         RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output,
