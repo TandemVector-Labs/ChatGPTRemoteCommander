@@ -66,7 +66,8 @@ linuxOnlyTest('native DEB permission inspector rejects alias ancestry without re
     fs.mkdirSync(control,{recursive:true});
     // dpkg-deb requires an explicit 0755 control directory even under umask 077.
     fs.chmodSync(control,0o755);
-    fs.mkdirSync(contents,{recursive:true});
+    // QA package payload directories must be 0755 under any owner umask.
+    fs.mkdirSync(contents,{recursive:true,mode:0o755});
     fs.writeFileSync(path.join(control,'control'),[
       'Package: rc012-package-permission-fixture','Version: 0.1.0',
       'Architecture: all','Maintainer: QA <qa@example.invalid>',
