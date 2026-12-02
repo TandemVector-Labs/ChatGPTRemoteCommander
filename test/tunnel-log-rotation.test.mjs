@@ -100,7 +100,7 @@ test('logger forwards only the verified credential and explicit profile environm
  await import('node:fs/promises').then(({writeFile})=>writeFile(profile,
   'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'+
   'mcp:\n  extra_headers:\n    X-Internal-Auth: env:MCP_RUNTIME_HEADER_VALUE\n'+
-  '  http_proxy: env:HTTPS_PROXY\n  # env:GITHUB_TOKEN is only a comment\n'));
+  '  http_proxy: env:HTTPS_PROXY\n  # env:GITHUB_TOKEN is only a comment\n',{mode:0o600}));
  const env={...process.env,HOME:home,USERPROFILE:home,
   XDG_CONFIG_HOME:process.platform==='win32'?process.env.XDG_CONFIG_HOME:configRoot,
   APPDATA:configRoot,LOCALAPPDATA:path.join(home,'AppData','Local'),
@@ -358,7 +358,7 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   const profileDir = path.join(configRoot, 'tunnel-client');
   fs.mkdirSync(profileDir, {recursive:true, mode:0o700});
   await import('node:fs/promises').then(({writeFile}) => writeFile(path.join(profileDir, 'owner.yaml'),
-    'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'));
+    'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n',{mode:0o600}));
   // Synthetic values only. Report presence booleans, never credential bytes.
   const env = Object.fromEntries(Object.entries(process.env).filter(
     ([key]) => !['CONTROL_PLANE_API_KEY', 'OPENAI_API_KEY'].includes(key.toUpperCase())
@@ -420,5 +420,29 @@ test('owner tunnel profile rejects writable XDG ancestor even when leaf is priva
     });
   assert.equal(result.code,2,result.stderr);
   assert.match(result.stderr,/TUNNEL_PROFILE_UNTRUSTED/);
+  for(const name of [log,status,pid])assert.equal(fs.existsSync(name),false,name);
+});
+
+test('owner tunnel profile denies foreign-writable credential YAML',
+  {skip:process.platform==='win32'}, async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-parent-mode-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const home=path.join(dir,'home'),shared=path.join(home,'shared');
+  const configRoot=path.join(shared,'xdg');
+  const profileDir=path.join(configRoot,'tunnel-client');
+  fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
+  fs.writeFileSync(path.join(profileDir,'owner.yaml'),
+    'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n');
+  fs.chmodSync(path.join(profileDir,'owner.yaml'),0o666);
+  const log=path.join(dir,'log.txt'),status=path.join(dir,'status.json');
+  const pid=path.join(dir,'child.pid');
+  const result=await run([runner,'--log-file',log,'--status-file',status,
+    '--profile','owner','--',process.execPath,fixture,pid,'1','1024'],{
+      env:{...process.env,HOME:home,USERPROFILE:home,XDG_CONFIG_HOME:configRoot,
+        CONTROL_PLANE_API_KEY:'synthetic-ancestor-guard'},
+      testNativeOwnerHome:home
+    });
+  assert.equal(result.code,2,result.stderr);
+  assert.match(result.stderr,/HOST_CONFIG_PERMISSIONS_UNTRUSTED/);
   for(const name of [log,status,pid])assert.equal(fs.existsSync(name),false,name);
 });

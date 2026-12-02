@@ -90,7 +90,12 @@ async function inspectFilePath(target, expected, allowWindowsShortNames = false)
 // Bind the bytes to one regular, single-link file and its inspected ancestry.
 // This is an identity/size precondition, not proof of OS owner/ACL custody.
 const MAX_HOST_CONFIG_BYTES = 8 * 1024 * 1024;
-async function readHostConfigPath(value, { optional = false } = {}) {
+async function readHostConfigPath(value, { optional = false, requirePosixOwnerPrivate = false } = {}) {
+  const assertOwnerPrivate = info => {
+    if (requirePosixOwnerPrivate && process.platform !== 'win32'
+        && (info.uid !== BigInt(process.getuid()) || (info.mode & 0o022n) !== 0n))
+      fail('HOST_CONFIG_PERMISSIONS_UNTRUSTED');
+  };
   const configPath = path.resolve(value);
   const inspect = async expected => {
     try { return await inspectFilePath(configPath, expected, true); }
@@ -101,6 +106,7 @@ async function readHostConfigPath(value, { optional = false } = {}) {
     if (optional) return null;
     fail('HOST_CONFIG_NOT_FOUND');
   }
+  assertOwnerPrivate(snapshot.leaf);
   if (snapshot.leaf.size > BigInt(MAX_HOST_CONFIG_BYTES)) fail('HOST_CONFIG_TOO_LARGE');
   let handle;
   try {
@@ -109,6 +115,7 @@ async function readHostConfigPath(value, { optional = false } = {}) {
     handle = await open(configPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0)
       | (constants.O_NONBLOCK ?? 0));
     const opened = await handle.stat({ bigint: true });
+    assertOwnerPrivate(opened);
     if (!opened.isFile() || opened.nlink !== 1n || !sameFile(snapshot.leaf, opened)) {
       fail('HOST_CONFIG_CHANGED');
     }
@@ -121,6 +128,7 @@ async function readHostConfigPath(value, { optional = false } = {}) {
       offset += bytesRead;
     }
     const after = await handle.stat({ bigint: true });
+    assertOwnerPrivate(after);
     if (!after.isFile() || after.nlink !== 1n || !sameFile(opened, after)
         || BigInt(offset) !== opened.size) fail('HOST_CONFIG_CHANGED');
     await inspect(snapshot);
@@ -132,10 +140,10 @@ async function readHostConfigPath(value, { optional = false } = {}) {
   } finally { if (handle) await handle.close(); }
 }
 
-export async function readBoundHostConfiguration({ explicitConfigPath, defaultConfigPath, localConfigPath }) {
-  if (explicitConfigPath) return readHostConfigPath(explicitConfigPath);
+export async function readBoundHostConfiguration({ explicitConfigPath, defaultConfigPath, localConfigPath, requirePosixOwnerPrivate = false }) {
+  if (explicitConfigPath) return readHostConfigPath(explicitConfigPath, { requirePosixOwnerPrivate });
   // Only a missing optional local file permits fallback, never an alias,
   // read failure, nonregular target, or replacement after initial inspection.
-  return await readHostConfigPath(localConfigPath, { optional: true })
-    ?? await readHostConfigPath(defaultConfigPath);
+  return await readHostConfigPath(localConfigPath, { optional: true, requirePosixOwnerPrivate })
+    ?? await readHostConfigPath(defaultConfigPath, { requirePosixOwnerPrivate });
 }

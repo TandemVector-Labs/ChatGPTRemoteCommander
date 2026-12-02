@@ -164,7 +164,7 @@ if (cfg.profile) {
   if (typeof process.env.CONTROL_PLANE_API_KEY !== 'string'
       || !process.env.CONTROL_PLANE_API_KEY.trim()) fail('TUNNEL_CHILD_CREDENTIAL_REQUIRED');
   let loaded;
-  try { loaded = await readBoundHostConfiguration({ explicitConfigPath: ownerTunnelProfilePath(cfg.profile) }); }
+  try { loaded = await readBoundHostConfiguration({ explicitConfigPath: ownerTunnelProfilePath(cfg.profile), requirePosixOwnerPrivate: true }); }
   catch (error) { fail(typeof error?.code === 'string' ? error.code : 'TUNNEL_PROFILE_UNTRUSTED'); }
   profileText = loaded.configRaw;
 } else if (typeof process.env.CONTROL_PLANE_API_KEY === 'string'
