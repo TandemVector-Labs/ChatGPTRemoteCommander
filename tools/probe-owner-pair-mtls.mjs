@@ -61,6 +61,9 @@ async function main(){
     function probe(authenticated){
       return new Promise(resolve=>{
         const req=https.request({
+          // Positive and anonymous probes must use different TLS sockets.
+          // Node 22 may otherwise reuse the previous authenticated connection.
+          agent:false,
           host:'127.0.0.1',port,path:'/mcp',method:'GET',
           secureContext:tls.createSecureContext({ca:certs['ca.crt'],
             ...(authenticated?{cert:certs['client.crt'],key:certs['client.key']}:{})}),
