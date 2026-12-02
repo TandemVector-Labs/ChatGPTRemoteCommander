@@ -331,6 +331,9 @@ test('native per-owner tunnel unit loads existing credentials and never autostar
   assert.ok(unit,'tunnel unit must be included in the package');
   assert.match(unit,/LoadCredential=api-key:%h\/\.config\/chatgpt-remote-commander\/credentials\/%i\.key/);
   assert.match(unit,/ConditionPathExists=%h\/\.config\/tunnel-client\/%i\.yaml/);
+  assert.match(unit,/Environment=HOME=%h/);
+  assert.match(unit,/Environment=PATH=\/usr\/bin:\/bin:\/usr\/sbin:\/sbin/);
+  assert.match(unit,/UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS/);
   assert.match(unit,/NoNewPrivileges=yes/);
   assert.match(unit,/ProtectSystem=full/);
   assert.doesNotMatch(unit,/ExecStart=.*(curl|install|enroll|sudo|pkexec)/);

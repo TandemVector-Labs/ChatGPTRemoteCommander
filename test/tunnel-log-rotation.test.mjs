@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 
 const root = path.resolve(import.meta.dirname, '..');
 const runner = path.join(root, 'tools', 'tunnel-log-runner.mjs');
+const envFixture = path.join(root, 'test', 'tunnel-child-environment-fixture.mjs');
 const fixture = path.join(root, 'test', 'tunnel-log-child-fixture.mjs');
 
 // Preserve exact byte equality, but never ask AssertionError to format
@@ -75,6 +76,35 @@ function run(args, options = {}) {
     child.once('close', (code, signal) => resolve({ code, signal, stdout, stderr }));
   });
 }
+
+test('logger forwards only the verified credential and explicit profile environment references',async t=>{
+ const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-child-env-'));
+ t.after(()=>rm(dir,{recursive:true,force:true}));
+ const profile=path.join(dir,'owner.yaml'),envFile=path.join(dir,'child-env.json');
+ const log=path.join(dir,'tunnel.log'),status=path.join(dir,'status.json');
+ await import('node:fs/promises').then(({writeFile})=>writeFile(profile,
+  'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'+
+  'mcp:\n  extra_headers:\n    X-Internal-Auth: env:MCP_RUNTIME_HEADER_VALUE\n'+
+  '  http_proxy: env:HTTPS_PROXY\n  # env:GITHUB_TOKEN is only a comment\n'));
+ const env={...process.env,
+  CONTROL_PLANE_API_KEY:'synthetic-verified-control-key',OPENAI_API_KEY:'ambient-openai-key',
+  GITHUB_TOKEN:'ambient-github-token',AWS_SECRET_ACCESS_KEY:'ambient-cloud-secret',
+  SSH_AUTH_SOCK:'/run/user/1000/ssh-agent',HTTPS_PROXY:'http://explicit-proxy.example:8080',
+  HTTP_PROXY:'http://ambient-proxy.example:8080',MCP_RUNTIME_HEADER_VALUE:'synthetic-profile-header'
+ };
+ const result=await run([runner,'--log-file',log,'--status-file',status,
+  '--profile-file',profile,'--',process.execPath,envFixture,envFile],{env});
+ assert.equal(result.code,0,result.stderr);
+ const received=JSON.parse(await readFile(envFile,'utf8'));
+ assert.equal(received.CONTROL_PLANE_API_KEY,'synthetic-verified-control-key');
+ assert.equal(received.HTTPS_PROXY,'http://explicit-proxy.example:8080');
+ assert.equal(received.MCP_RUNTIME_HEADER_VALUE,'synthetic-profile-header');
+ for(const name of ['OPENAI_API_KEY','GITHUB_TOKEN','AWS_SECRET_ACCESS_KEY','SSH_AUTH_SOCK','HTTP_PROXY'])
+  assert.equal(Object.hasOwn(received,name),false,`${name} must not reach tunnel child`);
+ assert.equal(received.PATH,process.platform==='win32'
+  ? `${process.env.SystemRoot||process.env.SYSTEMROOT}\\System32;${process.env.SystemRoot||process.env.SYSTEMROOT};${process.env.SystemRoot||process.env.SYSTEMROOT}\\System32\\Wbem`
+  : '/usr/bin:/bin:/usr/sbin:/sbin');
+});
 
 test('tunnel child fixture rejects oversized allocation inputs before creating PID file',async t=>{
   const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-fixture-limit-'));
@@ -273,6 +303,9 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = path.join(dir, 'tunnel.log');
   const status = path.join(dir, 'status.json');
+  const profile = path.join(dir, 'owner.yaml');
+  await import('node:fs/promises').then(({writeFile}) => writeFile(profile,
+    'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'));
   // Synthetic values only. Report presence booleans, never credential bytes.
   const env = Object.fromEntries(Object.entries(process.env).filter(
     ([key]) => !['CONTROL_PLANE_API_KEY', 'OPENAI_API_KEY'].includes(key.toUpperCase())
@@ -280,7 +313,7 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   env.CONTROL_PLANE_API_KEY = 'fixture-control-only';
   env.OpenAI_Api_Key = 'fixture-unrelated';
   const result = await run([
-    runner, '--log-file', log, '--status-file', status, '--',
+    runner, '--log-file', log, '--status-file', status, '--profile-file', profile, '--',
     process.execPath, '-e',
     "console.log(JSON.stringify({control:process.env.CONTROL_PLANE_API_KEY==='fixture-control-only',unrelated:Object.keys(process.env).some(k=>k.toUpperCase()==='OPENAI_API_KEY')}))"
   ], { env });

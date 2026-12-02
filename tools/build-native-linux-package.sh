@@ -192,8 +192,11 @@ After=network-online.target
 ConditionPathExists=%h/.local/state/chatgpt-remote-commander/profiles/%i/config.json
 [Service]
 Type=simple
+Environment=HOME=%h
+Environment=PATH=/usr/bin:/bin:/usr/sbin:/sbin
 Environment=REMOTE_COMMANDER_CONFIG=%h/.local/state/chatgpt-remote-commander/profiles/%i/config.json
 Environment=COMMANDER_ONE_REQUIRE_TRUSTED_INGRESS=1
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_V8_COVERAGE LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH DYLD_FALLBACK_LIBRARY_PATH BASH_ENV ENV PYTHONPATH PYTHONHOME PERL5OPT RUBYOPT
 WorkingDirectory=%h
 ExecStartPre=/usr/lib/chatgpt-remote-commander/runtime/node /usr/lib/chatgpt-remote-commander/native-config-preflight.mjs
 ExecStart=/usr/lib/chatgpt-remote-commander/runtime/node /usr/lib/chatgpt-remote-commander/app/src/server-v0.3.mjs
@@ -219,6 +222,9 @@ ConditionPathExists=%h/.config/chatgpt-remote-commander/credentials/%i.key
 
 [Service]
 Type=simple
+Environment=HOME=%h
+Environment=PATH=/usr/bin:/bin:/usr/sbin:/sbin
+UnsetEnvironment=NODE_OPTIONS NODE_PATH NODE_EXTRA_CA_CERTS NODE_V8_COVERAGE LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT LD_DEBUG DYLD_INSERT_LIBRARIES DYLD_LIBRARY_PATH DYLD_FRAMEWORK_PATH DYLD_FALLBACK_LIBRARY_PATH BASH_ENV ENV PYTHONPATH PYTHONHOME PERL5OPT RUBYOPT
 LoadCredential=api-key:%h/.config/chatgpt-remote-commander/credentials/%i.key
 ExecStart=/usr/lib/chatgpt-remote-commander/tunnel/native-tunnel-launch.sh %i
 NoNewPrivileges=yes
@@ -256,6 +262,10 @@ TUNNELLAUNCH
 chmod 755 "$DEB$PACKAGE_DIR/tunnel/native-tunnel-launch.sh"
 install -m 0644 "$APP/src/native-tunnel-supervisor-linux.mjs" \
   "$DEB$PACKAGE_DIR/tunnel/native-tunnel-supervisor-linux.mjs"
+install -m 0644 "$APP/src/tunnel-child-environment.mjs" \
+  "$DEB$PACKAGE_DIR/tunnel/tunnel-child-environment.mjs"
+install -m 0644 "$APP/src/platform.mjs" \
+  "$DEB$PACKAGE_DIR/tunnel/platform.mjs"
 install -m 0644 "$APP/src/pinned-file-read-sync.mjs" \
   "$DEB$PACKAGE_DIR/tunnel/pinned-file-read-sync.mjs"
 cat > "$DEB$PACKAGE_DIR/native-config-preflight.mjs" <<'PREFLIGHT'

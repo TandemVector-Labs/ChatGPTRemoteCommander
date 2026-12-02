@@ -3,6 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
+import { nativeTunnelChildEnvironment } from '../src/tunnel-child-environment.mjs';
+import { readBoundHostConfiguration } from '../src/file-write-guard.mjs';
 
 const fail = (message) => {
   process.stderr.write(String(message) + '\n');
@@ -13,6 +15,7 @@ function parse(argv) {
   const out = {
     logFile: '',
     statusFile: '',
+    profileFile: '',
     maxBytes: 8 * 1024 * 1024,
     maxFiles: 3,
     child: []
@@ -27,12 +30,17 @@ function parse(argv) {
     const value = argv[i + 1];
     if (arg === '--log-file') { out.logFile = value ?? ''; i += 1; continue; }
     if (arg === '--status-file') { out.statusFile = value ?? ''; i += 1; continue; }
+    if (arg === '--profile-file') {
+      if (typeof value !== 'string' || !value || value.startsWith('--')) fail('--profile-file requires an absolute path');
+      out.profileFile = value; i += 1; continue;
+    }
     if (arg === '--max-bytes') { out.maxBytes = Number(value); i += 1; continue; }
     if (arg === '--max-files') { out.maxFiles = Number(value); i += 1; continue; }
     fail('unknown argument: ' + arg);
   }
   if (!path.isAbsolute(out.logFile)) fail('--log-file must be absolute');
   if (!path.isAbsolute(out.statusFile)) fail('--status-file must be absolute');
+  if (out.profileFile && !path.isAbsolute(out.profileFile)) fail('--profile-file must be absolute');
   if (!Number.isSafeInteger(out.maxBytes) || out.maxBytes < 256 * 1024 || out.maxBytes > 64 * 1024 * 1024) {
     fail('--max-bytes must be an integer between 262144 and 67108864');
   }
@@ -60,6 +68,21 @@ function parse(argv) {
 }
 
 const cfg = parse(process.argv.slice(2));
+let profileText = '';
+if (cfg.profileFile) {
+  let loaded;
+  try { loaded = await readBoundHostConfiguration({ explicitConfigPath: cfg.profileFile }); }
+  catch (error) { fail(typeof error?.code === 'string' ? error.code : 'TUNNEL_PROFILE_UNTRUSTED'); }
+  profileText = loaded.configRaw;
+  if (typeof process.env.CONTROL_PLANE_API_KEY !== 'string'
+      || !process.env.CONTROL_PLANE_API_KEY.trim()) fail('TUNNEL_CHILD_CREDENTIAL_REQUIRED');
+}
+const childEnv = nativeTunnelChildEnvironment(
+  cfg.profileFile ? process.env.CONTROL_PLANE_API_KEY : null,
+  process.env,
+  profileText,
+  process.platform
+);
 const startedAt = new Date().toISOString();
 let child = null;
 let fd = null;
@@ -332,12 +355,8 @@ writeStatus(true, { lastRotationReason: rotations ? 'startup-legacy-oversize' : 
 
 const exe = cfg.executable;
 const args = cfg.child;
-// The tunnel needs its control-plane credential, not a provider API key.
-// Filtering before spawn avoids mutating untrusted dynamic property names and
-// prevents mixed-case provider keys from crossing the process boundary.
-const childEnv = Object.fromEntries(Object.entries(process.env).filter(
-  ([key]) => key.toUpperCase() !== 'OPENAI_API_KEY'
-));
+// The shared builder admits only OS runtime values, one verified credential,
+// and environment names explicitly referenced by this pinned owner profile.
 child = spawn(exe, args, {
   stdio: ['ignore', 'pipe', 'pipe'],
   shell: false,
@@ -346,8 +365,8 @@ child = spawn(exe, args, {
 });
 delete process.env.CONTROL_PLANE_API_KEY;
 delete process.env.OPENAI_API_KEY;
-delete childEnv.CONTROL_PLANE_API_KEY;
-delete childEnv.OPENAI_API_KEY;
+child.once('spawn', () => { delete childEnv.CONTROL_PLANE_API_KEY; });
+child.once('error', () => { delete childEnv.CONTROL_PLANE_API_KEY; });
 writeStatus(true, { lastRotationReason: rotations ? 'startup-legacy-oversize' : null });
 
 child.stdout.on('data', writeChunk);
