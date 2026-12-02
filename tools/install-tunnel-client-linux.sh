@@ -164,14 +164,41 @@ if [[ -e "$FINAL_DIR" || -L "$FINAL_DIR" ]]; then
 fi
 
 curl_release_fetch() {
-  local url="$1" output="$2"
-  # Release GETs are idempotent. Retry only curl's transient-error class
-  # (including HTTP 408/429/500/502/503/504) plus connection-refused,
-  # while keeping the existing timeout and mandatory SHA/provenance checks.
-  curl --fail --silent --show-error --location \
-    --connect-timeout 15 --max-time 180 \
-    --retry 4 --retry-delay 2 --retry-max-time 90 --retry-connrefused \
-    "$url" -o "$output"
+  local url="$1" output="$2" attempt=1 request_url nonce http_code rc
+  # Only the two SHA-pinned release resources and owned staging outputs
+  # are eligible. No caller-supplied host, destination, or fallback mirror.
+  if [[ "$url" == "$BASE/SHA256SUMS.txt" && "$output" == "$TMP/SHA256SUMS.txt" ]] ||
+     [[ "$url" == "$BASE/$ASSET" && "$output" == "$TMP/$ASSET" ]]; then
+    :
+  else
+    echo 'TUNNEL_CLIENT_UNEXPECTED_RELEASE_RESOURCE' >&2
+    return 2
+  fi
+  while (( attempt <= 3 )); do
+    request_url="$url"
+    if (( attempt > 1 )); then
+      nonce="$(od -An -N16 -tx1 /dev/urandom | tr -d '[:space:]')"
+      [[ "$nonce" =~ ^[0-9a-f]{32}$ ]] || return 1
+      # HTTP 618 indicates an expired signed GitHub Release redirect.
+      # Force a fresh request to the exact pinned origin, never to the CDN.
+      request_url+="?rc012_asset_retry=$nonce"
+    fi
+    if http_code="$(curl --fail --silent --show-error --location \
+      --proto '=https' --proto-redir '=https' \
+      --connect-timeout 15 --max-time 180 \
+      --retry 4 --retry-delay 2 --retry-max-time 90 --retry-connrefused \
+      --write-out '%{http_code}' "$request_url" -o "$output")"; then
+      return 0
+    else
+      rc=$?
+    fi
+    rm -f -- "$output"
+    if [[ "$http_code" != 618 || "$rc" -ne 22 || "$attempt" -eq 3 ]]; then
+      return "$rc"
+    fi
+    attempt=$((attempt+1))
+  done
+  return 22
 }
 
 TMP="$(mktemp -d "${VAR_DIR}/tunnel-install-${VERSION}.XXXXXX")"
