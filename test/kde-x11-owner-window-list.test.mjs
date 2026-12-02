@@ -1,9 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 
 const source=fileURLToPath(new URL('../tools/kde_portal_runtime.py',import.meta.url));
+test('XAUTHORITY paths originate from kernel-enumerated names under pinned dirfds',()=>{
+ const code=fs.readFileSync(source,'utf8');
+ assert.match(code,/with os\\.scandir\\(directory_fd\\) as entries:/);
+ assert.match(code,/entry\\.name == requested/);
+ assert.match(code,/os\\.open\\(_existing_owner_entry_name\\(root_fd, part\\),/);
+ assert.match(code,/os\\.open\\(_existing_owner_entry_name\\(root_fd, components\\[-1\\]\\),/);
+ assert.doesNotMatch(code,/os\\.open\\(part, directory_flags/);
+ assert.doesNotMatch(code,/os\\.open\\(components\\[-1\\], os\\.O_RDONLY/);
+});
 test('native KDE X11 owner list observes exact window safely and excludes cross-user PID', {
  skip:process.platform!=='linux'
 },()=>{
