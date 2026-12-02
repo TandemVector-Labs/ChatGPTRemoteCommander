@@ -8,7 +8,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createOptionalEventHook } from '../src/optional-event-hook.mjs';
 
 async function until(check) {
-  for (let i = 0; i < 80; i++) {
+  // Allow the fixed Windows child start budget plus a bounded completion poll.
+  const deadline = Date.now() + (process.platform === 'win32' ? 10000 : 5000);
+  while (Date.now() < deadline) {
     if (check()) return;
     await delay(40);
   }
