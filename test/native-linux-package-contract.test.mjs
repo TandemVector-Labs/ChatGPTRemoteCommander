@@ -128,9 +128,14 @@ linuxOnlyTest('native pinned Node downloader retries only expired 618 and preser
     // Never concatenate caller-controlled fixture URL into `bash -c` source.
     // Pass the URL as data through the environment and quote its expansion.
     // This also exercises real downloader URL validation and fail-closed paths.
-    const run=(mode,url)=>spawnSync('bash',['-c',[...prelude,
-      'download_pinned_node "$RC_INPUT_URL" "$RC_OUTPUT" 3'].join('\n')],{
-      encoding:'utf8',timeout:6000,
+    // Never pass assembled shell text (even reviewed fixture source) as a
+    // command-line argument: the CodeQL command-line sink is the -c string.
+    // Bash reads the reviewed script from stdin; argv contains only fixed
+    // interpreter flags. The potentially hostile URL remains quoted env data.
+    const scriptInput=[...prelude,
+      'download_pinned_node "$RC_INPUT_URL" "$RC_OUTPUT" 3'].join('\n')+'\n';
+    const run=(mode,url)=>spawnSync('bash',['--noprofile','--norc','-s'],{
+      input:scriptInput,encoding:'utf8',timeout:6000,
       env:{...process.env,PATH:bin+path.delimiter+process.env.PATH,
         RC_MODE:mode,RC_COUNTER:counter,RC_OUTPUT:output,
         RC_INPUT_URL:url,RC_SENTINEL:path.join(tmp,'unexpected-command-side-effect')}
