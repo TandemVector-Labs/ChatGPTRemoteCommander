@@ -13,6 +13,23 @@ import sys
 import tarfile
 
 
+def _kernel_deb_parent_entry(parent_fd, requested):
+    """Select a directory name that the pinned parent actually contains.
+
+    Caller-supplied path components are compared to existing entry names;
+    only the kernel-enumerated name is used in the subsequent nofollow open.
+    """
+    if not requested or requested in (".", "..") or "/" in requested or len(requested) > 255:
+        raise ValueError("PACKAGE_DIRECTORY_COMPONENT_INVALID")
+    with os.scandir(parent_fd) as entries:
+        for index, entry in enumerate(entries):
+            if index >= 32768:
+                raise ValueError("TOO_MANY_PACKAGE_PARENT_ENTRIES")
+            if entry.name == requested:
+                return entry.name
+    raise ValueError("PACKAGE_DIRECTORY_COMPONENT_MISSING")
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARGS_INVALID")
@@ -31,7 +48,8 @@ def main():
     try:
         parent_fd = os.open("/", dir_flags)
         for component in file.parts[1:-1]:
-            child_fd = os.open(component, dir_flags, dir_fd=parent_fd)
+            selected_parent = _kernel_deb_parent_entry(parent_fd, component)
+            child_fd = os.open(selected_parent, dir_flags, dir_fd=parent_fd)
             os.close(parent_fd)
             parent_fd = child_fd
         # A symlinked ancestor or renamed path must never redirect selection.
