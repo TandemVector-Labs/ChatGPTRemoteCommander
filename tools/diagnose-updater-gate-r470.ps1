@@ -15,6 +15,7 @@ $totals=@{}
 $types=@()
 $specNames=@()
 $specTotals=@{}
+$monitorFailureCodes=@()
 $phaseStarted=@()
 $phasePassed=@()
 $phaseSequenceValid=$true
@@ -171,6 +172,9 @@ if(Test-Path -LiteralPath $logRoot -PathType Container){
           }
         } elseif($line -match '^\s*ℹ\s+(tests|suites|pass|fail|cancelled|skipped|todo|duration_ms)\s+([0-9]+(?:\.[0-9]+)?)\s*$'){
           $specTotals[[string]$Matches[1]]=[string]$Matches[2]
+        } elseif($line -cmatch '^\s*monitorFailureCode:\s*''(ROOT_(?:UNSAFE|OWNER_MISMATCH|NOT_PRIVATE|COUNT_INVALID|INVALID|NOT_NTFS|MISSING)|NATIVE_(?:TIMEOUT|EXECUTABLE_MISSING|EXECUTABLE_DENIED|ACCESS_DENIED|PATH_MISSING|ERROR_UNCLASSIFIED|RECEIPT_INVALID))''[,]?\s*$'){
+          $monitorCode=[string]$Matches[1]
+          if($monitorFailureCodes.Count -lt 12 -and $monitorFailureCodes -notcontains $monitorCode){$monitorFailureCodes+=($monitorCode)}
         } elseif($line -match 'failureType:.*?(testTimeoutFailure|assertionFailure|uncaughtException|testCodeFailure|hookFailed|subtestsFailed)'){
           if($types.Count -lt 20){$types+=([string]$Matches[1])}
         }
@@ -209,7 +213,7 @@ $report=[ordered]@{
   mcpTasksFailurePhase=$mcpTasksFailurePhase;mcpTasksFailureName=$mcpTasksFailureName;mcpTasksFailureCode=$mcpTasksFailureCode
   mcpTasksFailureAssertion=$mcpTasksFailureAssertion
   mcpTasksLongPollStatus=$mcpTasksLongPollStatus;mcpTasksLongPollElapsedMs=$mcpTasksLongPollElapsedMs
-  specFailureTests=$specNames;specCounts=$specTotals
+  specFailureTests=$specNames;specCounts=$specTotals;monitorFailureCodes=$monitorFailureCodes
   phaseMarkersObserved=$phaseStarted.Count;phasePassMarkersObserved=$phasePassed.Count
   failurePhaseIndex=$failedPhaseIndex
   rawLogIncluded=$false;secretsIncluded=$false;absolutePathsIncluded=$false
