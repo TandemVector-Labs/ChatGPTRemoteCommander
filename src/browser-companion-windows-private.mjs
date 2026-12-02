@@ -49,7 +49,10 @@ foreach($raw in $roots){
   if($raw -notmatch '^[A-Za-z]:[\\/]'){throw 'ROOT_INVALID'}
   $p=[IO.Path]::GetFullPath($raw)
   $drive=[IO.Path]::GetPathRoot($p)
-  if(([IO.DriveInfo]::new($drive)).DriveFormat -ne 'NTFS'){throw 'ROOT_NOT_NTFS'}
+  # ReFS also persists and enforces Windows ACLs (Microsoft ReFS overview).
+  # The exact owner/private DACL check below stays mandatory on both formats.
+  # FAT/exFAT/Unknown and unsupported volumes fail closed.
+  if(([IO.DriveInfo]::new($drive)).DriveFormat -notin @('NTFS','ReFS')){throw 'ROOT_NOT_NTFS'}
   $parts=$p.Substring($drive.Length).Split([char]92,[StringSplitOptions]::RemoveEmptyEntries)
   $current=$drive
   foreach($part in $parts){

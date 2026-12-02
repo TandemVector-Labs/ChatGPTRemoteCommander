@@ -19,6 +19,16 @@ test('Windows monitor denial diagnostics expose only fixed categories',()=>{
   assert.equal(classifyWindowsMonitorFailure(null,'','unexpected receipt'),'NATIVE_RECEIPT_INVALID');
 });
 
+test('Windows private monitor admits only NTFS/ReFS with the owner-DACL proof intact',async()=>{
+  const source=await readFile(new URL('../src/browser-companion-windows-private.mjs',import.meta.url),'utf8');
+  assert.ok(source.includes("DriveFormat -notin @('NTFS','ReFS')"),
+    'only Windows ACL-capable NTFS and ReFS volumes can reach native owner proof');
+  assert.ok(source.includes("if(-not $own){throw 'ROOT_NOT_PRIVATE'}"),
+    'owner FullControl inherited ACL remains mandatory on both filesystems');
+  assert.ok(source.includes("if($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value -ne $user.Value){throw 'ROOT_OWNER_MISMATCH'}"),
+    'filesystem format admission must never replace owner SID checking');
+});
+
 test('default roots are platform-separated from Chromium profile data',()=>{
   assert.equal(defaultBrowserCompanionRoot({platform:'win32',env:{LOCALAPPDATA:'C:\\Users\\u\\AppData\\Local'},home:'C:\\Users\\u'}),'C:\\Users\\u\\AppData\\Local\\ChatGPTRemoteCommander\\browser-companion');
   assert.equal(defaultBrowserCompanionRoot({platform:'linux',env:{XDG_STATE_HOME:'/tmp/state'},home:'/home/u'}),'/tmp/state/chatgpt-remote-commander/browser-companion');
