@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-remote-commander",
-  "version": "0.12.0-dev.88",
+  "version": "0.12.0-dev.89",
   "description": "Cross-platform MCP remote control server for ChatGPT with multi-account, multi-device and concurrent-chat support",
   "author": "Aliakbar Emadoddin (GOD13emad)",
   "contributors": [
