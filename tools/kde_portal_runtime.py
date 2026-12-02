@@ -29,6 +29,19 @@ PROJECT_STOP = Path(__file__).resolve().parent.parent / "var" / "GUI_STOP"
 # XAUTHORITY originates in a login environment, which can contain attacker-
 # selected file names. Pin *every* ancestor and the leaf without following
 # aliases; xprop then accesses this exact verified file via inherited fd.
+def _existing_owner_entry_name(directory_fd, requested):
+    """Match the caller's XAUTHORITY component to a pinned directory entry."""
+    if not requested or requested in (".", "..") or "/" in requested or len(requested) > 255:
+        raise ValueError("X11_OWNER_XAUTHORITY_INVALID")
+    with os.scandir(directory_fd) as entries:
+        for index, entry in enumerate(entries):
+            if index >= 100000:
+                raise ValueError("X11_OWNER_XAUTHORITY_DIRECTORY_LIMIT")
+            if entry.name == requested:
+                return entry.name
+    raise FileNotFoundError("X11_OWNER_XAUTHORITY_COMPONENT_MISSING")
+
+
 def _pinned_owner_xauthority(raw):
     if (not isinstance(raw, str) or not raw.startswith("/") or
             len(raw) > 4096 or "\0" in raw):
@@ -41,10 +54,13 @@ def _pinned_owner_xauthority(raw):
     leaf_fd = None
     try:
         for part in components[:-1]:
-            child_fd = os.open(part, directory_flags, dir_fd=root_fd)
+            # Only a name yielded by the pinned directory may reach os.open.
+            child_fd = os.open(_existing_owner_entry_name(root_fd, part),
+                               directory_flags, dir_fd=root_fd)
             os.close(root_fd)
             root_fd = child_fd
-        leaf_fd = os.open(components[-1], os.O_RDONLY | os.O_NOFOLLOW |
+        leaf_fd = os.open(_existing_owner_entry_name(root_fd, components[-1]),
+                          os.O_RDONLY | os.O_NOFOLLOW |
                           os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=root_fd)
         info = os.fstat(leaf_fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or
