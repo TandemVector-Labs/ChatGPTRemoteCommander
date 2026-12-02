@@ -69,7 +69,16 @@ function assertMergedPipeBytes(actual, { chunks, chunkBytes, marker = Buffer.fro
 
 function run(args, options = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, { ...options, windowsHide: true });
+    const { testNativeOwnerHome, ...childOptions } = options;
+    // The test-only preload emulates a native passwd/Windows profile result.
+    // Production code never accepts an environment override for os.userInfo().
+    const childArgs = testNativeOwnerHome
+      ? ['--import', new URL('./fixture-native-owner-home-preload.mjs', import.meta.url).href, ...args]
+      : args;
+    if (testNativeOwnerHome) childOptions.env = {
+      ...childOptions.env, RC_TEST_SYNTHETIC_NATIVE_HOME: testNativeOwnerHome
+    };
+    const child = spawn(process.execPath, childArgs, { ...childOptions, windowsHide: true });
     let stdout = '', stderr = '';
     child.stdout?.on('data', c => { stdout += c.toString(); });
     child.stderr?.on('data', c => { stderr += c.toString(); });
@@ -79,11 +88,11 @@ function run(args, options = {}) {
 }
 
 test('logger forwards only the verified credential and explicit profile environment references',async t=>{
- const dir=await mkdtemp(path.join(process.platform==='win32' ? os.tmpdir() : os.userInfo().homedir,'rc-tunnel-child-env-'));
+ const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-child-env-'));
  t.after(()=>rm(dir,{recursive:true,force:true}));
- const home=process.platform==='win32' ? path.join(dir,'home') : os.userInfo().homedir;
+ const home=path.join(dir,'home');
  const configRoot=process.platform==='win32'
-  ? path.join(home,'AppData','Roaming') : path.join(dir,'custom-xdg');
+  ? path.join(home,'AppData','Roaming') : path.join(home,'custom-xdg');
  const profileDir=path.join(configRoot,'tunnel-client');
  fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
  const profile=path.join(profileDir,'owner.yaml');
@@ -101,7 +110,7 @@ test('logger forwards only the verified credential and explicit profile environm
   HTTP_PROXY:'http://ambient-proxy.example:8080',MCP_RUNTIME_HEADER_VALUE:'synthetic-profile-header'
  };
  const result=await run([runner,'--log-file',log,'--status-file',status,
-  '--profile','owner','--',process.execPath,envFixture],{env});
+  '--profile','owner','--',process.execPath,envFixture],{env, testNativeOwnerHome:home});
  assert.equal(result.code,0,result.stderr);
  const received=JSON.parse((await readFile(log,'utf8')).trim());
  assert.equal(received.CONTROL_PLANE_API_KEY,'synthetic-verified-control-key');
@@ -339,13 +348,13 @@ test('binary failure diagnostics stay bounded while rejecting a one-byte mutatio
 });
 
 test('tunnel logger preserves required control-plane credential but excludes unrelated OpenAI credential before child spawn', async t => {
-  const dir = await mkdtemp(path.join(process.platform === 'win32' ? os.tmpdir() : os.userInfo().homedir, 'rc-tunnel-env-'));
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rc-tunnel-env-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = path.join(dir, 'tunnel.log');
   const status = path.join(dir, 'status.json');
-  const home = process.platform === 'win32' ? path.join(dir, 'home') : os.userInfo().homedir;
+  const home = path.join(dir, 'home');
   const configRoot = process.platform === 'win32'
-    ? path.join(home, 'AppData', 'Roaming') : path.join(dir, 'custom-xdg');
+    ? path.join(home, 'AppData', 'Roaming') : path.join(home, 'custom-xdg');
   const profileDir = path.join(configRoot, 'tunnel-client');
   fs.mkdirSync(profileDir, {recursive:true, mode:0o700});
   await import('node:fs/promises').then(({writeFile}) => writeFile(path.join(profileDir, 'owner.yaml'),
@@ -362,7 +371,7 @@ test('tunnel logger preserves required control-plane credential but excludes unr
     "console.log(JSON.stringify({control:process.env.CONTROL_PLANE_API_KEY==='fixture-control-only',unrelated:Object.keys(process.env).some(k=>k.toUpperCase()==='OPENAI_API_KEY')}))"
   ], { env: {...env, HOME:home, USERPROFILE:home,
     XDG_CONFIG_HOME:process.platform==='win32'?process.env.XDG_CONFIG_HOME:configRoot,
-    APPDATA:configRoot} });
+    APPDATA:configRoot}, testNativeOwnerHome:home });
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(await readFile(log, 'utf8')), { control: true, unrelated: false });
 });
