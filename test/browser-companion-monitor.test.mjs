@@ -5,8 +5,19 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import { mkdtemp, mkdir, readFile, stat, rm, symlink, writeFile } from 'node:fs/promises';
 import { renameSync, symlinkSync } from 'node:fs';
-import {ensureWindowsMonitorDirectories} from '../src/browser-companion-windows-private.mjs';
+import {ensureWindowsMonitorDirectories,classifyWindowsMonitorFailure} from '../src/browser-companion-windows-private.mjs';
 import { defaultBrowserCompanionRoot, sanitizeMonitorSnapshot, writeBrowserCompanionMonitor, browserCompanionInstanceRoot, writeBrowserCompanionInstanceMonitor, startBrowserCompanionMonitor, listBrowserCompanionInstances, selectBrowserCompanionInstance } from '../src/browser-companion-monitor.mjs';
+
+test('Windows monitor denial diagnostics expose only fixed categories',()=>{
+  const ok='RC_MONITOR_PRIVATE_DIRECTORIES_OK';
+  assert.equal(classifyWindowsMonitorFailure(null,'',ok),'NONE');
+  assert.equal(classifyWindowsMonitorFailure({killed:true},'private data',''),'NATIVE_TIMEOUT');
+  assert.equal(classifyWindowsMonitorFailure({code:'EACCES'},'private data',''),'NATIVE_EXECUTABLE_DENIED');
+  assert.equal(classifyWindowsMonitorFailure({},'ROOT_NOT_PRIVATE\r\nAt C:\\Users\\private\\file',''),'ROOT_NOT_PRIVATE');
+  assert.equal(classifyWindowsMonitorFailure({},'UnauthorizedAccessException: private data',''),'NATIVE_ACCESS_DENIED');
+  assert.equal(classifyWindowsMonitorFailure({},'unexpected private data',''),'NATIVE_ERROR_UNCLASSIFIED');
+  assert.equal(classifyWindowsMonitorFailure(null,'','unexpected receipt'),'NATIVE_RECEIPT_INVALID');
+});
 
 test('default roots are platform-separated from Chromium profile data',()=>{
   assert.equal(defaultBrowserCompanionRoot({platform:'win32',env:{LOCALAPPDATA:'C:\\Users\\u\\AppData\\Local'},home:'C:\\Users\\u'}),'C:\\Users\\u\\AppData\\Local\\ChatGPTRemoteCommander\\browser-companion');

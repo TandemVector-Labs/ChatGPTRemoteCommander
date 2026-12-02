@@ -61,6 +61,19 @@ foreach($raw in $roots){
 }
 [Console]::Out.Write('RC_MONITOR_PRIVATE_DIRECTORIES_OK')
 `;
+// Expose only fixed categories, never native paths, ACL contents or stderr.
+export function classifyWindowsMonitorFailure(error,stderr,stdout) {
+  if(error?.killed)return 'NATIVE_TIMEOUT';
+  if(error?.code==='ENOENT')return 'NATIVE_EXECUTABLE_MISSING';
+  if(error?.code==='EACCES'||error?.code==='EPERM')return 'NATIVE_EXECUTABLE_DENIED';
+  const nativeCode=String(stderr??'').match(/(?:^|\r?\n)\s*(ROOT_(?:UNSAFE|OWNER_MISMATCH|NOT_PRIVATE|COUNT_INVALID|INVALID|NOT_NTFS|MISSING))\s*(?:\r?\n|$)/);
+  if(nativeCode)return nativeCode[1];
+  if(/\bUnauthorizedAccessException\b/.test(String(stderr??'')))return 'NATIVE_ACCESS_DENIED';
+  if(/\b(?:DirectoryNotFoundException|ItemNotFoundException)\b/.test(String(stderr??'')))return 'NATIVE_PATH_MISSING';
+  if(error||String(stderr??'').trim())return 'NATIVE_ERROR_UNCLASSIFIED';
+  if(stdout!=='RC_MONITOR_PRIVATE_DIRECTORIES_OK')return 'NATIVE_RECEIPT_INVALID';
+  return 'NONE';
+}
 export function ensureWindowsMonitorDirectories(roots,{create=true}={}) {
   if(process.platform!=='win32'||!Array.isArray(roots)||roots.length<1||roots.length>3||
     roots.some(p=>typeof p!=='string'||!path.win32.isAbsolute(p)||! /^[a-z]:[\\/]/i.test(p)))
@@ -72,8 +85,11 @@ export function ensureWindowsMonitorDirectories(roots,{create=true}={}) {
       windowsHide:true,timeout:20000,maxBuffer:4096,
       env:{...process.env,RC_MONITOR_DIRS_JSON:JSON.stringify(roots),RC_MONITOR_DIRS_CREATE:create?'1':'0'}
     },(error,stdout,stderr)=>{
-      if(error||stderr.trim()||stdout!=='RC_MONITOR_PRIVATE_DIRECTORIES_OK')
-        return reject(Error('BROWSER_COMPANION_WINDOWS_PRIVATE_ROOT_UNPROVEN'));
+      if(error||stderr.trim()||stdout!=='RC_MONITOR_PRIVATE_DIRECTORIES_OK'){
+        const denied=Error('BROWSER_COMPANION_WINDOWS_PRIVATE_ROOT_UNPROVEN');
+        denied.monitorFailureCode=classifyWindowsMonitorFailure(error,stderr,stdout);
+        return reject(denied);
+      }
       resolve();
     });
   });
