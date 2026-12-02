@@ -70,6 +70,17 @@ function parse(argv) {
 }
 
 const cfg = parse(process.argv.slice(2));
+// Check each OS-owner-controlled POSIX directory before trusting its entries.
+// Other local principals must not be able to replace a parent of the selected
+// credential-bearing profile directory between enumeration and child startup.
+function assertPosixOwnerPrivateDirectory(directory) {
+  let info;
+  try { info = fs.lstatSync(directory); }
+  catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
+  if (!info.isDirectory() || info.isSymbolicLink()
+      || info.uid !== process.getuid() || (info.mode & 0o022) !== 0)
+    fail('TUNNEL_PROFILE_UNTRUSTED');
+}
 function ownerTunnelProfilePath(profile) {
   if (typeof profile !== 'string'
       || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(profile) || profile.includes('..'))
@@ -96,6 +107,7 @@ function ownerTunnelProfilePath(profile) {
     if (typeof nativeHome !== 'string' || !path.isAbsolute(nativeHome))
       fail('TUNNEL_PROFILE_HOME_REQUIRED');
     const home = path.resolve(nativeHome);
+    assertPosixOwnerPrivateDirectory(home);
     const ambientHome = process.env.HOME;
     if (ambientHome && (typeof ambientHome !== 'string'
         || path.resolve(ambientHome) !== home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
@@ -120,6 +132,7 @@ function ownerTunnelProfilePath(profile) {
       const matches = children.filter(entry => entry.isDirectory() && entry.name === piece);
       if (matches.length !== 1) fail('TUNNEL_PROFILE_UNTRUSTED');
       cursor = path.join(cursor, matches[0].name);
+      assertPosixOwnerPrivateDirectory(cursor);
     }
     directory = path.join(cursor, 'tunnel-client');
   }
@@ -127,14 +140,7 @@ function ownerTunnelProfilePath(profile) {
   // The selected owner credential directory must not be writable by another
   // POSIX principal, even if an inherited XDG_CONFIG_HOME selects it.
   // This retains valid native-owner private profile locations.
-  if (process.platform !== 'win32') {
-    let info;
-    try { info = fs.lstatSync(root); }
-    catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
-    if (!info.isDirectory() || info.isSymbolicLink()
-        || info.uid !== process.getuid() || (info.mode & 0o022) !== 0)
-      fail('TUNNEL_PROFILE_UNTRUSTED');
-  }
+  if (process.platform !== 'win32') assertPosixOwnerPrivateDirectory(root);
   // Resolve only an existing direct child of the owner profile directory. The
   // selected directory entry, not a caller-built path, supplies the filename.
   // The pinned host-config reader still verifies alias, inode, size and race.
