@@ -13,6 +13,23 @@ import sys
 import tarfile
 
 
+def _existing_entry_name(parent_fd: int, requested: str) -> str:
+    """Select a name already present in an inode-pinned directory, fail closed.
+
+    The caller's text is an identity comparator, never an os.open path.
+    O_NOFOLLOW on the subsequent open still rejects a replacement alias.
+    """
+    if not requested or requested in (".", "..") or "/" in requested or len(requested) > 255:
+        raise ValueError("UNSAFE_ARCHIVE_COMPONENT")
+    with os.scandir(parent_fd) as entries:
+        for count, entry in enumerate(entries):
+            if count >= 100000:
+                raise ValueError("DIRECTORY_ENUMERATION_LIMIT")
+            if entry.name == requested:
+                return entry.name
+    raise FileNotFoundError("ARCHIVE_COMPONENT_NOT_FOUND")
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("RC012_PACKAGE_PERMISSIONS_ARGS_INVALID")
@@ -31,14 +48,18 @@ def main():
     try:
         parent_fd = os.open("/", dir_flags)
         for component in file.parts[1:-1]:
-            child_fd = os.open(component, dir_flags, dir_fd=parent_fd)
+            # Read the kernel's existing directory entry under the pinned parent.
+            # Do not pass an untrusted CLI string into os.open as a path.
+            child_fd = os.open(_existing_entry_name(parent_fd, component),
+                               dir_flags, dir_fd=parent_fd)
             os.close(parent_fd)
             parent_fd = child_fd
         # A symlinked ancestor or renamed path must never redirect selection.
         if os.path.realpath(f"/proc/self/fd/{parent_fd}") != str(file.parent):
             raise ValueError("UNTRUSTED_PARENT")
-        fd = os.open(file.name, os.O_RDONLY | os.O_NOFOLLOW |
-                     os.O_CLOEXEC | os.O_NONBLOCK, dir_fd=parent_fd)
+        fd = os.open(_existing_entry_name(parent_fd, file.name),
+                     os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC |
+                     os.O_NONBLOCK, dir_fd=parent_fd)
         info = os.fstat(fd)
         if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or
                 info.st_size < 4096 or
