@@ -192,17 +192,19 @@ export function parseNativeControlPlaneOrigin(text){
     return url.origin;
   }catch{return null;}
 }
-function verifiedNetwork(origin){
+function verifiedNetwork(origin,profileText=''){
   if(typeof origin!=='string')return Promise.resolve(false);
+  const env=nativeTunnelChildEnvironment(null,process.env,profileText);
   return new Promise(resolve=>{
-    // curl uses the system's validated TLS and existing proxy/network settings.
-    // This contains no key, authorization, cookies, or privilege from the owner.
+    // curl receives the same minimal environment boundary as Tunnel. Proxy
+    // values survive only when the pinned owner profile explicitly uses env:NAME.
+    // The verified control-plane credential is never passed to this probe.
     execFile('/usr/bin/curl',[
       '--silent','--show-error','--proto','=https','--tlsv1.2',
       '--connect-timeout','3','--max-time','8','--max-redirs','0',
       '--output','/dev/null','--write-out','%{http_code} %{ssl_verify_result}',
       origin+'/v1/models'
-    ],{encoding:'utf8',timeout:9500,maxBuffer:128,env:process.env},
+    ],{encoding:'utf8',timeout:9500,maxBuffer:128,env},
     (error,stdout)=>resolve(!error&&stdout.trim()==='401 0'));
   });
 }
@@ -269,8 +271,8 @@ export async function nativeRecoveryCheck({
     const observedAt=Date.now();
     if(!chooseNativeRecovery({now:observedAt,startedAt,ownLast:own.last,ownNever:own.never,profile,peers,
       marker:state.marker,previous:state.restarts[profile]}))return false;
-    const config=fs.readFileSync(path.join(configDir,profile+'.yaml'),'utf8');
-    if(!(await verifiedNetwork(parseNativeControlPlaneOrigin(config))))return false;
+    const config=profileTextFromFile(path.join(configDir,profile+'.yaml'));
+    if(config===null||!(await verifiedNetwork(parseNativeControlPlaneOrigin(config),config)))return false;
     // Do not recycle a child that recovered while checking the WAN.
     const recheck=await nativePollObservation(ownPort);
     if(!recheck||recheck.last!==own.last||recheck.never!==own.never)return false;
