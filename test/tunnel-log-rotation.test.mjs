@@ -102,7 +102,7 @@ test('logger forwards only the verified credential and explicit profile environm
  for(const name of ['OPENAI_API_KEY','GITHUB_TOKEN','AWS_SECRET_ACCESS_KEY','SSH_AUTH_SOCK','HTTP_PROXY'])
   assert.equal(Object.hasOwn(received,name),false,`${name} must not reach tunnel child`);
  assert.equal(received.PATH,process.platform==='win32'
-  ? `${process.env.SystemRoot||process.env.SYSTEMROOT}\\System32;${process.env.SystemRoot||process.env.SYSTEMROOT};${process.env.SystemRoot||process.env.SYSTEMROOT}\\System32\\Wbem`
+  ? 'C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem'
   : '/usr/bin:/bin:/usr/sbin:/sbin');
 });
 
