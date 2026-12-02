@@ -81,20 +81,27 @@ function run(args, options = {}) {
 test('logger forwards only the verified credential and explicit profile environment references',async t=>{
  const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-child-env-'));
  t.after(()=>rm(dir,{recursive:true,force:true}));
- const profile=path.join(dir,'owner.yaml');
+ const home=path.join(dir,'home');
+ const configRoot=process.platform==='win32'
+  ? path.join(dir,'private-roaming') : path.join(home,'custom-xdg');
+ const profileDir=path.join(configRoot,'tunnel-client');
+ fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
+ const profile=path.join(profileDir,'owner.yaml');
  const log=path.join(dir,'tunnel.log'),status=path.join(dir,'status.json');
  await import('node:fs/promises').then(({writeFile})=>writeFile(profile,
   'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'+
   'mcp:\n  extra_headers:\n    X-Internal-Auth: env:MCP_RUNTIME_HEADER_VALUE\n'+
   '  http_proxy: env:HTTPS_PROXY\n  # env:GITHUB_TOKEN is only a comment\n'));
- const env={...process.env,
+ const env={...process.env,HOME:home,USERPROFILE:home,
+  XDG_CONFIG_HOME:process.platform==='win32'?process.env.XDG_CONFIG_HOME:configRoot,
+  APPDATA:configRoot,LOCALAPPDATA:path.join(home,'AppData','Local'),
   CONTROL_PLANE_API_KEY:'synthetic-verified-control-key',OPENAI_API_KEY:'ambient-openai-key',
   GITHUB_TOKEN:'ambient-github-token',AWS_SECRET_ACCESS_KEY:'ambient-cloud-secret',
   SSH_AUTH_SOCK:'/run/user/1000/ssh-agent',HTTPS_PROXY:'http://explicit-proxy.example:8080',
   HTTP_PROXY:'http://ambient-proxy.example:8080',MCP_RUNTIME_HEADER_VALUE:'synthetic-profile-header'
  };
  const result=await run([runner,'--log-file',log,'--status-file',status,
-  '--profile-file',profile,'--',process.execPath,envFixture],{env});
+  '--profile','owner','--',process.execPath,envFixture],{env});
  assert.equal(result.code,0,result.stderr);
  const received=JSON.parse((await readFile(log,'utf8')).trim());
  assert.equal(received.CONTROL_PLANE_API_KEY,'synthetic-verified-control-key');
@@ -192,6 +199,31 @@ test('Linux log output cannot follow a swapped parent after private-directory ad
  assert.equal(r.code,2,'swapped public parent should fail closed');
  assert.match(r.stderr,/LOG_OUTPUT_ALIAS_DENIED|LOG_OUTPUT_FILE_UNSAFE/);
  assert.equal(fs.existsSync(path.join(base,'child.pid')),false);
+});
+
+test('logger rejects path-like profile ids, relative XDG roots and caller-supplied profile paths before effects', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'rc-tunnel-profile-id-'));
+  t.after(() => rm(dir, {recursive:true, force:true}));
+  const log = path.join(dir, 'tunnel.log'), status = path.join(dir, 'status.json');
+  const pidFile = path.join(dir, 'child.pid');
+  const cases = [
+    {args:['--profile','../outside'], code:/TUNNEL_PROFILE_INVALID/, env:{}},
+    {args:['--profile-file',path.join(dir,'outside.yaml')], code:/unknown argument: --profile-file/, env:{}}
+  ];
+  if (process.platform === 'win32')
+    cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{APPDATA:'relative-roaming'}});
+  else
+    cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{XDG_CONFIG_HOME:'relative-config'}});
+  for (const item of cases) {
+    const result = await run([runner, '--log-file', log, '--status-file', status,
+      ...item.args, '--', process.execPath, fixture, pidFile, '1', '1024'], {
+        env: {...process.env, HOME:dir, USERPROFILE:dir,
+          CONTROL_PLANE_API_KEY:'synthetic-control', ...item.env}
+      });
+    assert.equal(result.code, 2, result.stderr);
+    assert.match(result.stderr, item.code);
+    for (const target of [log, status, pidFile]) assert.equal(fs.existsSync(target), false);
+  }
 });
 
 test('tunnel log runner rejects nonabsolute or nonfile executable before log mutation', async t => {
@@ -304,8 +336,12 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = path.join(dir, 'tunnel.log');
   const status = path.join(dir, 'status.json');
-  const profile = path.join(dir, 'owner.yaml');
-  await import('node:fs/promises').then(({writeFile}) => writeFile(profile,
+  const home = path.join(dir, 'home');
+  const configRoot = process.platform === 'win32'
+    ? path.join(dir, 'private-roaming') : path.join(home, 'custom-xdg');
+  const profileDir = path.join(configRoot, 'tunnel-client');
+  fs.mkdirSync(profileDir, {recursive:true, mode:0o700});
+  await import('node:fs/promises').then(({writeFile}) => writeFile(path.join(profileDir, 'owner.yaml'),
     'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'));
   // Synthetic values only. Report presence booleans, never credential bytes.
   const env = Object.fromEntries(Object.entries(process.env).filter(
@@ -314,10 +350,12 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   env.CONTROL_PLANE_API_KEY = 'fixture-control-only';
   env.OpenAI_Api_Key = 'fixture-unrelated';
   const result = await run([
-    runner, '--log-file', log, '--status-file', status, '--profile-file', profile, '--',
+    runner, '--log-file', log, '--status-file', status, '--profile', 'owner', '--',
     process.execPath, '-e',
     "console.log(JSON.stringify({control:process.env.CONTROL_PLANE_API_KEY==='fixture-control-only',unrelated:Object.keys(process.env).some(k=>k.toUpperCase()==='OPENAI_API_KEY')}))"
-  ], { env });
+  ], { env: {...env, HOME:home, USERPROFILE:home,
+    XDG_CONFIG_HOME:process.platform==='win32'?process.env.XDG_CONFIG_HOME:configRoot,
+    APPDATA:configRoot} });
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(await readFile(log, 'utf8')), { control: true, unrelated: false });
 });

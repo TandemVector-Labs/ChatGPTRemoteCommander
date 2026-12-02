@@ -102,7 +102,7 @@ function Start-RcTunnelWithRotatingLog(
     $Runner,
     '--log-file',$LogFile,
     '--status-file',$StatusFile,
-    '--profile-file',(Join-Path $ProfileDir ($Profile + '.yaml')),
+    '--profile',$Profile,
     '--max-bytes','8388608',
     '--max-files','3',
     '--',

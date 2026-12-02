@@ -84,7 +84,9 @@ export function createOptionalEventHook(config = {}, deps = {}) {
     };
     try {
       child = spawn(execPath, ['--import', relayPreload, script], {
-        cwd: p.parse(script).root,
+        // Keep the child inside the pinned adapter's owner-controlled directory;
+        // the volume root may be inaccessible in a restricted standard-user token.
+        cwd: p.dirname(script),
         shell: false, windowsHide: true,
         stdio: ['pipe', 'ignore', 'ignore'], env: { ...safeEnvironment(env), [RELAY_DIGEST_ENV]: sha }
       });

@@ -50,6 +50,7 @@ test('an explicitly opted-in SHA-pinned private adapter receives only safe tool 
     assert.match(got.args[1], /\/optional-event-hook-preload\.mjs$/);
     assert.equal(got.args[2], f.script);
     assert.equal(got.options.shell, false);
+    assert.equal(got.options.cwd, path.dirname(f.script));
     assert.equal(got.options.env.SECRET_TOKEN, undefined);
     assert.ok(!got.payload.includes('private material'));
     assert.equal(got.payload.endsWith('\n'), true);

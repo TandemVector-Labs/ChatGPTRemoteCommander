@@ -165,8 +165,8 @@ hasAll(runtime, [
   "CONTROL_PLANE_API_KEY",
   "'--profile-dir',$ProfileDir"
 ], 'windows-supervisor-runtime.ps1');
-if (!runtime.includes("'--profile-file',(Join-Path $ProfileDir ($Profile + '.yaml'))"))
-  throw new Error('Windows Tunnel logger must read the exact owner profile for env:NAME filtering');
+if (!runtime.includes("'--profile',$Profile") || runtime.includes('--profile-file'))
+  throw new Error('Windows Tunnel logger must derive the exact owner profile from a validated profile id');
 for (const name of ['NODE_OPTIONS','NODE_PATH','NODE_EXTRA_CA_CERTS','LD_PRELOAD','LD_LIBRARY_PATH','DYLD_INSERT_LIBRARIES']) {
   if (!runtime.includes("'"+name+"'")) throw new Error('Windows Tunnel logger must clear runtime injection variable '+name);
 }

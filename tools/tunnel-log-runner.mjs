@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { nativeTunnelChildEnvironment } from '../src/tunnel-child-environment.mjs';
@@ -15,7 +16,7 @@ function parse(argv) {
   const out = {
     logFile: '',
     statusFile: '',
-    profileFile: '',
+    profile: '',
     maxBytes: 8 * 1024 * 1024,
     maxFiles: 3,
     child: []
@@ -30,9 +31,11 @@ function parse(argv) {
     const value = argv[i + 1];
     if (arg === '--log-file') { out.logFile = value ?? ''; i += 1; continue; }
     if (arg === '--status-file') { out.statusFile = value ?? ''; i += 1; continue; }
-    if (arg === '--profile-file') {
-      if (typeof value !== 'string' || !value || value.startsWith('--')) fail('--profile-file requires an absolute path');
-      out.profileFile = value; i += 1; continue;
+    if (arg === '--profile') {
+      if (out.profile || typeof value !== 'string'
+          || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value) || value.includes('..'))
+        fail('TUNNEL_PROFILE_INVALID');
+      out.profile = value; i += 1; continue;
     }
     if (arg === '--max-bytes') { out.maxBytes = Number(value); i += 1; continue; }
     if (arg === '--max-files') { out.maxFiles = Number(value); i += 1; continue; }
@@ -40,7 +43,6 @@ function parse(argv) {
   }
   if (!path.isAbsolute(out.logFile)) fail('--log-file must be absolute');
   if (!path.isAbsolute(out.statusFile)) fail('--status-file must be absolute');
-  if (out.profileFile && !path.isAbsolute(out.profileFile)) fail('--profile-file must be absolute');
   if (!Number.isSafeInteger(out.maxBytes) || out.maxBytes < 256 * 1024 || out.maxBytes > 64 * 1024 * 1024) {
     fail('--max-bytes must be an integer between 262144 and 67108864');
   }
@@ -68,17 +70,47 @@ function parse(argv) {
 }
 
 const cfg = parse(process.argv.slice(2));
+function ownerTunnelProfilePath(profile) {
+  if (typeof profile !== 'string'
+      || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(profile) || profile.includes('..'))
+    fail('TUNNEL_PROFILE_INVALID');
+  // The caller supplies only a validated profile id, never an arbitrary path.
+  // Windows supervisors deliberately bind APPDATA to the selected owner profile;
+  // Linux follows the same XDG_CONFIG_HOME rule as autostart-linux.sh.
+  let directory;
+  if (process.platform === 'win32') {
+    const appData = process.env.APPDATA;
+    if (typeof appData !== 'string' || !path.isAbsolute(appData))
+      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    directory = path.join(appData, 'tunnel-client');
+  } else {
+    const home = os.homedir();
+    if (!path.isAbsolute(home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
+    const configuredRoot = process.env.XDG_CONFIG_HOME;
+    if (typeof configuredRoot === 'string' && configuredRoot && !path.isAbsolute(configuredRoot))
+      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    const configRoot = configuredRoot || path.join(home, '.config');
+    directory = path.join(configRoot, 'tunnel-client');
+  }
+  const root = path.resolve(directory);
+  const target = path.resolve(root, profile + '.yaml');
+  if (path.dirname(target) !== root) fail('TUNNEL_PROFILE_INVALID');
+  return target;
+}
 let profileText = '';
-if (cfg.profileFile) {
-  let loaded;
-  try { loaded = await readBoundHostConfiguration({ explicitConfigPath: cfg.profileFile }); }
-  catch (error) { fail(typeof error?.code === 'string' ? error.code : 'TUNNEL_PROFILE_UNTRUSTED'); }
-  profileText = loaded.configRaw;
+if (cfg.profile) {
   if (typeof process.env.CONTROL_PLANE_API_KEY !== 'string'
       || !process.env.CONTROL_PLANE_API_KEY.trim()) fail('TUNNEL_CHILD_CREDENTIAL_REQUIRED');
+  let loaded;
+  try { loaded = await readBoundHostConfiguration({ explicitConfigPath: ownerTunnelProfilePath(cfg.profile) }); }
+  catch (error) { fail(typeof error?.code === 'string' ? error.code : 'TUNNEL_PROFILE_UNTRUSTED'); }
+  profileText = loaded.configRaw;
+} else if (typeof process.env.CONTROL_PLANE_API_KEY === 'string'
+    && process.env.CONTROL_PLANE_API_KEY.trim()) {
+  fail('TUNNEL_PROFILE_REQUIRED');
 }
 const childEnv = nativeTunnelChildEnvironment(
-  cfg.profileFile ? process.env.CONTROL_PLANE_API_KEY : null,
+  cfg.profile ? process.env.CONTROL_PLANE_API_KEY : null,
   process.env,
   profileText,
   process.platform

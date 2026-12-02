@@ -35,6 +35,7 @@ test('linux tunnel supervisor never self-stops its own service and scopes recycl
   assert.match(s,/TUNNEL_ISOLATED_CONTROL_PLANE_STALE_RECYCLE/);
   assert.match(s,/REMOTE_COMMANDER_TUNNEL_STALE_SECONDS/);
   assert.match(s,/tools\/tunnel-log-runner[.]mjs/);
+  assert.match(s,/--profile\s+\"\$profile\"/);
   assert.match(s,/--log[.]file stdout/);
   assert.match(s,/--max-bytes 8388608/);
   assert.match(s,/--max-files 3/);
