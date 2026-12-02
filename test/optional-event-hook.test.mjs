@@ -124,7 +124,7 @@ test('relay child has an OS-bounded deadline and does not grant retries while hu
   try {
     const bridge = createOptionalEventHook(f.config, {spawn: cap.spawn});
     assert.equal(bridge.emitTool('workflow_create'), true);
-    assert.equal(observedDeadline, process.platform === 'win32' ? 6000 : 2000);
+    assert.equal(observedDeadline, 6000);
     assert.equal(bridge.emitTool('workflow_checkpoint'), false,
       'one hung child must not start another relay');
     assert.equal(bridge.status().dropped, 1);

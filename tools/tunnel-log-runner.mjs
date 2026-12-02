@@ -79,21 +79,66 @@ function ownerTunnelProfilePath(profile) {
   // Linux follows the same XDG_CONFIG_HOME rule as autostart-linux.sh.
   let directory;
   if (process.platform === 'win32') {
-    const appData = process.env.APPDATA;
-    if (typeof appData !== 'string' || !path.isAbsolute(appData))
-      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
-    directory = path.join(appData, 'tunnel-client');
-  } else {
     const home = os.homedir();
     if (!path.isAbsolute(home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
-    const configuredRoot = process.env.XDG_CONFIG_HOME;
-    if (typeof configuredRoot === 'string' && configuredRoot && !path.isAbsolute(configuredRoot))
+    const roaming = path.join(home, 'AppData', 'Roaming');
+    const appData = process.env.APPDATA;
+    if (typeof appData !== 'string' || !path.isAbsolute(appData)
+        || path.resolve(appData).toLowerCase() !== path.resolve(roaming).toLowerCase())
       fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
-    const configRoot = configuredRoot || path.join(home, '.config');
-    directory = path.join(configRoot, 'tunnel-client');
+    directory = path.join(roaming, 'tunnel-client');
+  } else {
+    // POSIX os.homedir() trusts HOME. Bind to the OS passwd record instead;
+    // HOME and XDG_CONFIG_HOME are ambient and may be attacker-controlled.
+    let nativeHome;
+    try { nativeHome = os.userInfo().homedir; }
+    catch { fail('TUNNEL_PROFILE_HOME_REQUIRED'); }
+    if (typeof nativeHome !== 'string' || !path.isAbsolute(nativeHome))
+      fail('TUNNEL_PROFILE_HOME_REQUIRED');
+    const home = path.resolve(nativeHome);
+    const ambientHome = process.env.HOME;
+    if (ambientHome && (typeof ambientHome !== 'string'
+        || path.resolve(ambientHome) !== home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
+    const configuredRoot = process.env.XDG_CONFIG_HOME;
+    const requestedRoot = configuredRoot || path.join(home, '.config');
+    if (typeof requestedRoot !== 'string' || !path.isAbsolute(requestedRoot))
+      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    const relative = path.relative(home, path.resolve(requestedRoot));
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep)
+        || path.isAbsolute(relative) || relative.length > 1024)
+      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    const parts = relative.split(path.sep);
+    if (parts.length > 16) fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    // Never use the environment-derived path for filesystem I/O. Select only
+    // real direct-child directory entries under the trusted OS owner home.
+    let cursor = home;
+    for (const piece of parts) {
+      if (!piece || piece === '.' || piece === '..') fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+      let children;
+      try { children = fs.readdirSync(cursor, { withFileTypes: true }); }
+      catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
+      const matches = children.filter(entry => entry.isDirectory() && entry.name === piece);
+      if (matches.length !== 1) fail('TUNNEL_PROFILE_UNTRUSTED');
+      cursor = path.join(cursor, matches[0].name);
+    }
+    directory = path.join(cursor, 'tunnel-client');
   }
   const root = path.resolve(directory);
-  const target = path.resolve(root, profile + '.yaml');
+  // Resolve only an existing direct child of the owner profile directory. The
+  // selected directory entry, not a caller-built path, supplies the filename.
+  // The pinned host-config reader still verifies alias, inode, size and race.
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }); }
+  catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
+  const wanted = profile + '.yaml';
+  const matches = entries.filter(entry => entry.isFile()
+    && (process.platform === 'win32'
+      ? entry.name.toLowerCase() === wanted.toLowerCase()
+      : entry.name === wanted));
+  if (matches.length !== 1) fail('TUNNEL_PROFILE_NOT_FOUND');
+  const leaf = matches[0].name;
+  if (path.basename(leaf) !== leaf) fail('TUNNEL_PROFILE_INVALID');
+  const target = path.resolve(root, leaf);
   if (path.dirname(target) !== root) fail('TUNNEL_PROFILE_INVALID');
   return target;
 }

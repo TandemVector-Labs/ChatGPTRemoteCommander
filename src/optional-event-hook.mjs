@@ -22,6 +22,9 @@ function safePath(file, platform) {
 
 export const RELAY_DIGEST_ENV = 'COMMANDER_OPTIONAL_RELAY_SHA256';
 const relayPreload = new URL('./optional-event-hook-preload.mjs', import.meta.url).href;
+// A real Standard-token Node process may start slowly on a loaded Windows CI host.
+// The observer remains strictly bounded and never changes the tool outcome.
+const RELAY_CHILD_TIMEOUT_MS = 6_000;
 
 export function readPinnedRelayScript(file, digest, platform = process.platform) {
   const reason = 'OPTIONAL_RELAY_SCRIPT_UNTRUSTED';
@@ -67,9 +70,6 @@ export function createOptionalEventHook(config = {}, deps = {}) {
       return true;
     } catch { return false; }
   };
-  // A cold Node worker under isolated Windows standard-user CI may require
-  // longer startup; this remains a fixed, single-child fail-closed deadline.
-  const childDeadlineMs = platform === 'win32' ? 6000 : 2000;
   const sessionId = uuid();
   let inFlight = false, attempts = 0, relayProcessExitedZero = 0, dropped = 0;
   function emitTool(name, outcome = {}) {
@@ -99,7 +99,7 @@ export function createOptionalEventHook(config = {}, deps = {}) {
       timer = setTimeout(() => { if (!settled) {
         try { child.kill(); } catch {}
         settle(-1);
-      } }, childDeadlineMs);
+      } }, RELAY_CHILD_TIMEOUT_MS);
       timer.unref?.();
       child.stdin?.end?.(JSON.stringify({
         schemaVersion: 1, kind: 'tool_outcome', extensionId,
