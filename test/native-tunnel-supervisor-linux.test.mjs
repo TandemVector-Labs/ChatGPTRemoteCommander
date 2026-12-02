@@ -69,7 +69,7 @@ mcp:
   unused: env:OPENAI_API_KEY
   owner_home: env:HOME
 `;
-  const env=nativeTunnelChildEnvironment('synthetic-new-control',source,profile);
+  const env=nativeTunnelChildEnvironment('synthetic-new-control',source,profile,'linux');
   assert.deepEqual(env,{
     PATH:'/usr/bin:/bin:/usr/sbin:/sbin',
     HOME:'/home/owner',USER:'owner',LOGNAME:'owner',LANG:'C.UTF-8',LC_ALL:'C.UTF-8',
