@@ -88,21 +88,40 @@ function ownerTunnelProfilePath(profile) {
       fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
     directory = path.join(roaming, 'tunnel-client');
   } else {
-    const home = path.resolve(os.homedir());
-    if (!path.isAbsolute(home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
+    // POSIX os.homedir() trusts HOME. Bind to the OS passwd record instead;
+    // HOME and XDG_CONFIG_HOME are ambient and may be attacker-controlled.
+    let nativeHome;
+    try { nativeHome = os.userInfo().homedir; }
+    catch { fail('TUNNEL_PROFILE_HOME_REQUIRED'); }
+    if (typeof nativeHome !== 'string' || !path.isAbsolute(nativeHome))
+      fail('TUNNEL_PROFILE_HOME_REQUIRED');
+    const home = path.resolve(nativeHome);
+    const ambientHome = process.env.HOME;
+    if (ambientHome && (typeof ambientHome !== 'string'
+        || path.resolve(ambientHome) !== home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
     const configuredRoot = process.env.XDG_CONFIG_HOME;
-    let configRoot = path.join(home, '.config');
-    if (configuredRoot) {
-      if (typeof configuredRoot !== 'string' || !path.isAbsolute(configuredRoot))
-        fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
-      // Restrict an environment-selected XDG root to the current OS owner's
-      // home. Check normalized relative components before any file access.
-      const relative = path.relative(home, path.resolve(configuredRoot));
-      if (!relative || relative === '..' || relative.startsWith('..' + path.sep)
-          || path.isAbsolute(relative)) fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
-      configRoot = path.resolve(home, relative);
+    const requestedRoot = configuredRoot || path.join(home, '.config');
+    if (typeof requestedRoot !== 'string' || !path.isAbsolute(requestedRoot))
+      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    const relative = path.relative(home, path.resolve(requestedRoot));
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep)
+        || path.isAbsolute(relative) || relative.length > 1024)
+      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    const parts = relative.split(path.sep);
+    if (parts.length > 16) fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+    // Never use the environment-derived path for filesystem I/O. Select only
+    // real direct-child directory entries under the trusted OS owner home.
+    let cursor = home;
+    for (const piece of parts) {
+      if (!piece || piece === '.' || piece === '..') fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+      let children;
+      try { children = fs.readdirSync(cursor, { withFileTypes: true }); }
+      catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
+      const matches = children.filter(entry => entry.isDirectory() && entry.name === piece);
+      if (matches.length !== 1) fail('TUNNEL_PROFILE_UNTRUSTED');
+      cursor = path.join(cursor, matches[0].name);
     }
-    directory = path.join(configRoot, 'tunnel-client');
+    directory = path.join(cursor, 'tunnel-client');
   }
   const root = path.resolve(directory);
   // Resolve only an existing direct child of the owner profile directory. The

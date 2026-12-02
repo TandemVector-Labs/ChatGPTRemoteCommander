@@ -79,11 +79,11 @@ function run(args, options = {}) {
 }
 
 test('logger forwards only the verified credential and explicit profile environment references',async t=>{
- const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-child-env-'));
+ const dir=await mkdtemp(path.join(process.platform==='win32' ? os.tmpdir() : os.userInfo().homedir,'rc-tunnel-child-env-'));
  t.after(()=>rm(dir,{recursive:true,force:true}));
- const home=path.join(dir,'home');
+ const home=process.platform==='win32' ? path.join(dir,'home') : os.userInfo().homedir;
  const configRoot=process.platform==='win32'
-  ? path.join(home,'AppData','Roaming') : path.join(home,'custom-xdg');
+  ? path.join(home,'AppData','Roaming') : path.join(dir,'custom-xdg');
  const profileDir=path.join(configRoot,'tunnel-client');
  fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
  const profile=path.join(profileDir,'owner.yaml');
@@ -218,11 +218,13 @@ test('logger rejects path-like profile ids, relative XDG roots and caller-suppli
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{XDG_CONFIG_HOME:'relative-config'}});
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/,
       env:{XDG_CONFIG_HOME:path.dirname(dir)}});
+    cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_HOME_REQUIRED/,
+      env:{HOME:path.join(dir,'spoofed-home')}});
   }
   for (const item of cases) {
     const result = await run([runner, '--log-file', log, '--status-file', status,
       ...item.args, '--', process.execPath, fixture, pidFile, '1', '1024'], {
-        env: {...process.env, HOME:dir, USERPROFILE:dir,
+        env: {...process.env, HOME:process.platform === 'win32' ? dir : os.userInfo().homedir, USERPROFILE:dir,
           CONTROL_PLANE_API_KEY:'synthetic-control', ...item.env}
       });
     assert.equal(result.code, 2, result.stderr);
@@ -337,13 +339,13 @@ test('binary failure diagnostics stay bounded while rejecting a one-byte mutatio
 });
 
 test('tunnel logger preserves required control-plane credential but excludes unrelated OpenAI credential before child spawn', async t => {
-  const dir = await mkdtemp(path.join(os.tmpdir(), 'rc-tunnel-env-'));
+  const dir = await mkdtemp(path.join(process.platform === 'win32' ? os.tmpdir() : os.userInfo().homedir, 'rc-tunnel-env-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const log = path.join(dir, 'tunnel.log');
   const status = path.join(dir, 'status.json');
-  const home = path.join(dir, 'home');
+  const home = process.platform === 'win32' ? path.join(dir, 'home') : os.userInfo().homedir;
   const configRoot = process.platform === 'win32'
-    ? path.join(home, 'AppData', 'Roaming') : path.join(home, 'custom-xdg');
+    ? path.join(home, 'AppData', 'Roaming') : path.join(dir, 'custom-xdg');
   const profileDir = path.join(configRoot, 'tunnel-client');
   fs.mkdirSync(profileDir, {recursive:true, mode:0o700});
   await import('node:fs/promises').then(({writeFile}) => writeFile(path.join(profileDir, 'owner.yaml'),
