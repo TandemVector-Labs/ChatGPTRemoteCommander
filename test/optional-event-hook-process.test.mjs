@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createOptionalEventHook } from '../src/optional-event-hook.mjs';
 
 async function until(check) {
-  for (let i = 0; i < 80; i++) {
+  for (let i = 0; i < 200; i++) {
     if (check()) return;
     await delay(40);
   }

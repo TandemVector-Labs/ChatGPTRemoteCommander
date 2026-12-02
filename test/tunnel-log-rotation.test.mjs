@@ -214,8 +214,11 @@ test('logger rejects path-like profile ids, relative XDG roots and caller-suppli
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{APPDATA:'relative-roaming'}});
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/,
       env:{APPDATA:path.join(dir,'other-owners-roaming')}});
-  } else
+  } else {
     cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/, env:{XDG_CONFIG_HOME:'relative-config'}});
+    cases.push({args:['--profile','owner'], code:/TUNNEL_PROFILE_CONFIG_ROOT_INVALID/,
+      env:{XDG_CONFIG_HOME:path.dirname(dir)}});
+  }
   for (const item of cases) {
     const result = await run([runner, '--log-file', log, '--status-file', status,
       ...item.args, '--', process.execPath, fixture, pidFile, '1', '1024'], {

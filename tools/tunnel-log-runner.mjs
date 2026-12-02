@@ -88,12 +88,20 @@ function ownerTunnelProfilePath(profile) {
       fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
     directory = path.join(roaming, 'tunnel-client');
   } else {
-    const home = os.homedir();
+    const home = path.resolve(os.homedir());
     if (!path.isAbsolute(home)) fail('TUNNEL_PROFILE_HOME_REQUIRED');
     const configuredRoot = process.env.XDG_CONFIG_HOME;
-    if (typeof configuredRoot === 'string' && configuredRoot && !path.isAbsolute(configuredRoot))
-      fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
-    const configRoot = configuredRoot || path.join(home, '.config');
+    let configRoot = path.join(home, '.config');
+    if (configuredRoot) {
+      if (typeof configuredRoot !== 'string' || !path.isAbsolute(configuredRoot))
+        fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+      // Restrict an environment-selected XDG root to the current OS owner's
+      // home. Check normalized relative components before any file access.
+      const relative = path.relative(home, path.resolve(configuredRoot));
+      if (!relative || relative === '..' || relative.startsWith('..' + path.sep)
+          || path.isAbsolute(relative)) fail('TUNNEL_PROFILE_CONFIG_ROOT_INVALID');
+      configRoot = path.resolve(home, relative);
+    }
     directory = path.join(configRoot, 'tunnel-client');
   }
   const root = path.resolve(directory);
