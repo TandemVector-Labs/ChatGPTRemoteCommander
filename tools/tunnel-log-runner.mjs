@@ -124,6 +124,17 @@ function ownerTunnelProfilePath(profile) {
     directory = path.join(cursor, 'tunnel-client');
   }
   const root = path.resolve(directory);
+  // The selected owner credential directory must not be writable by another
+  // POSIX principal, even if an inherited XDG_CONFIG_HOME selects it.
+  // This retains valid native-owner private profile locations.
+  if (process.platform !== 'win32') {
+    let info;
+    try { info = fs.lstatSync(root); }
+    catch { fail('TUNNEL_PROFILE_UNTRUSTED'); }
+    if (!info.isDirectory() || info.isSymbolicLink()
+        || info.uid !== process.getuid() || (info.mode & 0o022) !== 0)
+      fail('TUNNEL_PROFILE_UNTRUSTED');
+  }
   // Resolve only an existing direct child of the owner profile directory. The
   // selected directory entry, not a caller-built path, supplies the filename.
   // The pinned host-config reader still verifies alias, inode, size and race.

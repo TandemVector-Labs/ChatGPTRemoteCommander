@@ -375,3 +375,26 @@ test('tunnel logger preserves required control-plane credential but excludes unr
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(await readFile(log, 'utf8')), { control: true, unrelated: false });
 });
+
+test('owner credential profile rejects a group-writable tunnel directory before child launch',
+  {skip:process.platform==='win32'}, async t=>{
+  const dir=await mkdtemp(path.join(os.tmpdir(),'rc-tunnel-profile-mode-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const home=path.join(dir,'home'),configRoot=path.join(home,'custom-xdg');
+  const profileDir=path.join(configRoot,'tunnel-client');
+  fs.mkdirSync(profileDir,{recursive:true,mode:0o700});
+  fs.writeFileSync(path.join(profileDir,'owner.yaml'),
+    'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n');
+  fs.chmodSync(profileDir,0o777);
+  const log=path.join(dir,'log.txt'),status=path.join(dir,'status.json');
+  const pid=path.join(dir,'child.pid');
+  const result=await run([runner,'--log-file',log,'--status-file',status,
+    '--profile','owner','--',process.execPath,fixture,pid,'1','1024'],{
+      env:{...process.env,HOME:home,USERPROFILE:home,XDG_CONFIG_HOME:configRoot,
+        CONTROL_PLANE_API_KEY:'synthetic-mode-guard'},
+      testNativeOwnerHome:home
+    });
+  assert.equal(result.code,2,result.stderr);
+  assert.match(result.stderr,/TUNNEL_PROFILE_UNTRUSTED/);
+  for(const name of [log,status,pid])assert.equal(fs.existsSync(name),false,name);
+});
