@@ -107,19 +107,19 @@ test('Windows Tunnel child environment is case-insensitive, bounded, and exclude
 
 test('Windows Tunnel child never inherits ambient COMSPEC or PATHEXT, even when requested by profile',()=>{
   const source={
-    COMSPEC:'C:\\\\Users\\\\owner\\\\Downloads\\\\attacker.cmd',
+    COMSPEC:'C:\\Users\\owner\\Downloads\\attacker.cmd',
     pathext:'.CMD;.BAT;.EXE',
-    SystemRoot:'Z:\\\\poison',
-    USERPROFILE:'C:\\\\Users\\\\owner'
+    SystemRoot:'Z:\\poison',
+    USERPROFILE:'C:\\Users\\owner'
   };
   const env=nativeTunnelChildEnvironment('synthetic-control',source,
     'command: env:COMSPEC\\nextensions: env:PATHEXT', 'win32');
   assert.equal(Object.hasOwn(env,'COMSPEC'),false);
   assert.equal(Object.hasOwn(env,'PATHEXT'),false);
   assert.equal(env.USERPROFILE,source.USERPROFILE);
-  assert.equal(env.SYSTEMROOT,'C:\\\\Windows');
+  assert.equal(env.SYSTEMROOT,'C:\\Windows');
   assert.equal(env.CONTROL_PLANE_API_KEY,'synthetic-control');
-  assert.equal(env.PATH,'C:\\\\Windows\\\\System32;C:\\\\Windows;C:\\\\Windows\\\\System32\\\\Wbem');
+  assert.equal(env.PATH,'C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem');
 });
 
 test('native supervisor accepts only pinned IPv4 loopback health ports',()=>{
