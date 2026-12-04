@@ -100,11 +100,12 @@ test('logger forwards only the verified credential and explicit profile environm
  await import('node:fs/promises').then(({writeFile})=>writeFile(profile,
   'control_plane:\n  api_key: env:CONTROL_PLANE_API_KEY\n'+
   'mcp:\n  extra_headers:\n    X-Internal-Auth: env:MCP_RUNTIME_HEADER_VALUE\n'+
-  '  http_proxy: env:HTTPS_PROXY\n  # env:GITHUB_TOKEN is only a comment\n'));
+  '  http_proxy: env:HTTPS_PROXY\n  comspec: env:COMSPEC\n  pathext: env:PATHEXT\n  # env:GITHUB_TOKEN is only a comment\n'));
  const env={...process.env,HOME:home,USERPROFILE:home,
   XDG_CONFIG_HOME:process.platform==='win32'?process.env.XDG_CONFIG_HOME:configRoot,
   APPDATA:configRoot,LOCALAPPDATA:path.join(home,'AppData','Local'),
   CONTROL_PLANE_API_KEY:'synthetic-verified-control-key',OPENAI_API_KEY:'ambient-openai-key',
+   COMSPEC:'C:\\Users\\owner\\Downloads\\untrusted.cmd',PATHEXT:'.CMD;.JS',
   GITHUB_TOKEN:'ambient-github-token',AWS_SECRET_ACCESS_KEY:'ambient-cloud-secret',
   SSH_AUTH_SOCK:'/run/user/1000/ssh-agent',HTTPS_PROXY:'http://explicit-proxy.example:8080',
   HTTP_PROXY:'http://ambient-proxy.example:8080',MCP_RUNTIME_HEADER_VALUE:'synthetic-profile-header'
@@ -116,7 +117,7 @@ test('logger forwards only the verified credential and explicit profile environm
  assert.equal(received.CONTROL_PLANE_API_KEY,'synthetic-verified-control-key');
  assert.equal(received.HTTPS_PROXY,'http://explicit-proxy.example:8080');
  assert.equal(received.MCP_RUNTIME_HEADER_VALUE,'synthetic-profile-header');
- for(const name of ['OPENAI_API_KEY','GITHUB_TOKEN','AWS_SECRET_ACCESS_KEY','SSH_AUTH_SOCK','HTTP_PROXY'])
+ for(const name of ['OPENAI_API_KEY','GITHUB_TOKEN','AWS_SECRET_ACCESS_KEY','SSH_AUTH_SOCK','HTTP_PROXY','COMSPEC','PATHEXT'])
   assert.equal(Object.hasOwn(received,name),false,`${name} must not reach tunnel child`);
  assert.equal(received.PATH,process.platform==='win32'
   ? 'C:\\Windows\\System32;C:\\Windows;C:\\Windows\\System32\\Wbem'
