@@ -90,10 +90,11 @@ test('Windows Tunnel child environment is case-insensitive, bounded, and exclude
     TEMP:'C:\\Users\\owner\\AppData\\Local\\Temp',
     PATH:'C:\\attacker',GITHUB_TOKEN:'ambient-token',SSH_AUTH_SOCK:'\\.\\pipe\\ssh-agent',
     NODE_OPTIONS:'--require=C:\\inject.js',LD_PRELOAD:'C:\\inject.dll',
+    COMSPEC:'C:\\Users\\owner\\Downloads\\untrusted.cmd',PATHEXT:'.CMD;.JS',
     https_proxy:'http://profile-proxy.example:8080',MCP_HEADER_SECRET:'profile-secret'
   };
   const env=nativeTunnelChildEnvironment('verified-control-key',source,
-    'proxy: env:HTTPS_PROXY\nheader: env:MCP_HEADER_SECRET\nloader: env:NODE_OPTIONS\nsystemroot: env:WINDIR','win32');
+    'proxy: env:HTTPS_PROXY\nheader: env:MCP_HEADER_SECRET\nloader: env:NODE_OPTIONS\nsystemroot: env:WINDIR\ncommand: env:COMSPEC\nsuffixes: env:PATHEXT','win32');
   assert.deepEqual(env,{
     SYSTEMROOT:'C:\\Windows',WINDIR:'C:\\Windows',USERPROFILE:'C:\\Users\\owner',
     APPDATA:'C:\\Users\\owner\\AppData\\Roaming',
@@ -103,6 +104,23 @@ test('Windows Tunnel child environment is case-insensitive, bounded, and exclude
     HTTPS_PROXY:'http://profile-proxy.example:8080',MCP_HEADER_SECRET:'profile-secret',
     CONTROL_PLANE_API_KEY:'verified-control-key'
   });
+});
+
+test('Windows Tunnel rejects case-variant interpreter and extension overrides while retaining approved runtime inputs',()=>{
+  const source={
+    cOmSpEc:'C:\\Users\\owner\\Downloads\\untrusted.cmd',
+    pAtHeXt:'.JS;.CMD',
+    SystemRoot:'D:\\untrusted',
+    TMP:'C:\\Users\\owner\\AppData\\Local\\Temp',
+    approved_proxy:'http://owner-proxy.example:8080'
+  };
+  const env=nativeTunnelChildEnvironment(null,source,
+    'command: env:cOmSpEc\nextensions: env:PaThExT\nproxy: env:APPROVED_PROXY','win32');
+  assert.equal(Object.keys(env).some(key=>key.toUpperCase()==='COMSPEC'),false);
+  assert.equal(Object.keys(env).some(key=>key.toUpperCase()==='PATHEXT'),false);
+  assert.equal(env.TMP,'C:\\Users\\owner\\AppData\\Local\\Temp');
+  assert.equal(env.SYSTEMROOT,'C:\\Windows');
+  assert.equal(env.APPROVED_PROXY,'http://owner-proxy.example:8080');
 });
 
 test('native supervisor accepts only pinned IPv4 loopback health ports',()=>{
