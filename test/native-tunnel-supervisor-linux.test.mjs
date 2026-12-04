@@ -112,8 +112,10 @@ test('Windows Tunnel child never inherits ambient COMSPEC or PATHEXT, even when 
     SystemRoot:'Z:\\poison',
     USERPROFILE:'C:\\Users\\owner'
   };
-  const env=nativeTunnelChildEnvironment('synthetic-control',source,
-    'command: env:COMSPEC\\nextensions: env:PATHEXT', 'win32');
+  const profile=`command: env:COMSPEC
+extensions: env:PATHEXT`;
+  assert.deepEqual([...profileEnvironmentReferences(profile)],['COMSPEC','PATHEXT']);
+  const env=nativeTunnelChildEnvironment('synthetic-control',source,profile,'win32');
   assert.equal(Object.hasOwn(env,'COMSPEC'),false);
   assert.equal(Object.hasOwn(env,'PATHEXT'),false);
   assert.equal(env.USERPROFILE,source.USERPROFILE);
