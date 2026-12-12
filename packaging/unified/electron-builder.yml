@@ -2,31 +2,13 @@ appId: io.tandemvector.commander
 productName: Remote Commander
 directories:
   output: ../../dist/unified
-files:
-  - package.json
-  - main.cjs
-  - preload.cjs
-  - pilot-runtime.cjs
-  - browser-companion-bridge.cjs
-  - companion-integrity.cjs
-  - browser-companion-targets.cjs
-  - migration-preflight.mjs
-  - owner-windows-legacy-migrate.ps1
-  - index.html
-  - workspace.css
-  - workspace-catalog.cjs
-  - renderer.js
-asar: true
-extraResources:
-  - from: .stage/core
-    to: core
-  - from: .stage/companion
-    to: companion
-  - from: .stage/catalog
-    to: catalog
-    filter:
-      - products.json
-      - source.json
+# Pin the native toolsets observed and qualified on Windows and Ubuntu for v27.
+# Upstream v27 defaults to mutable "latest" and can drift between builds.
+toolsets:
+  nsis: "2.0.4"
+  sevenZip: "1.1.0"
+  fpm: "2.3.1"
+  archive: "1.0.0"
 win:
   target: nsis
   requestedExecutionLevel: asInvoker
@@ -48,3 +30,28 @@ deb:
   # rollback and owner admission are separately validated.
   packageName: chatgpt-remote-commander
 publish: null
+fileOptions:
+  files:
+    - package.json
+    - main.cjs
+    - preload.cjs
+    - pilot-runtime.cjs
+    - browser-companion-bridge.cjs
+    - companion-integrity.cjs
+    - browser-companion-targets.cjs
+    - migration-preflight.mjs
+    - owner-windows-legacy-migrate.ps1
+    - index.html
+    - workspace.css
+    - workspace-catalog.cjs
+    - renderer.js
+  extraResources:
+    - from: .stage/core
+      to: core
+    - from: .stage/companion
+      to: companion
+    - from: .stage/catalog
+      to: catalog
+      filter:
+        - products.json
+        - source.json

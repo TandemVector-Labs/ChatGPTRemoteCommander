@@ -66,26 +66,39 @@ test('stable-version staged Core is build-only and cannot enter default preview 
  }finally{fs.rmSync(dir,{recursive:true,force:true});}
 });
 
-test('pinned minimatch and cross-spawn remediations preserve the builder graph',()=>{
+test('pinned remediations and v27 packaging graph exclude vulnerable tar/glob major versions',()=>{
  const gui=JSON.parse(fs.readFileSync(path.join(repo,'packaging/unified/package.json'),'utf8'));
  const lock=JSON.parse(fs.readFileSync(path.join(repo,'packaging/unified/package-lock.json'),'utf8'));
- assert.deepEqual(gui.overrides,{'minimatch@>=7.0.0 <11.0.1':'11.0.12','cross-spawn':'7.1.2'});
+ assert.deepEqual(gui.overrides,{
+   'minimatch@>=7.0.0 <11.0.1':'11.0.12',
+   'cross-spawn':'7.1.2',
+   '@electron/rebuild':{'node-gyp':'^13.2.0'}
+ });
+ assert.equal(gui.devDependencies['electron-builder'],'27.0.0-alpha.17');
  assert.match(gui.version,/^0\.12\.0-dev\.[1-9][0-9]*$/);
  assert.equal(lock.version,gui.version);
  assert.equal(lock.packages[''].version,gui.version);
- assert.equal(lock.packages['node_modules/minimatch'].version,'11.0.12');
- assert.equal(lock.packages['node_modules/cross-spawn'].version,'7.1.2');
+ for(const [name,want] of Object.entries({
+   'node_modules/minimatch':'11.0.12',
+   'node_modules/cross-spawn':'7.1.2',
+   'node_modules/electron-builder':'27.0.0-alpha.17',
+   'node_modules/app-builder-lib':'27.0.0-alpha.17',
+   'node_modules/@electron/asar':'4.3.4',
+   'node_modules/@electron/rebuild':'4.2.1',
+   'node_modules/node-gyp':'13.2.0',
+   'node_modules/tar':'8.1.7',
+   'node_modules/glob':'14.0.9'
+ }))assert.equal(lock.packages[name]?.version,want,name);
  assert.match(lock.packages['node_modules/cross-spawn'].integrity,/^sha512-/);
- for(const name of [
-   'node_modules/glob/node_modules/minimatch',
-   'node_modules/dir-compare/node_modules/minimatch'
- ])assert.match(lock.packages[name]?.version??'',/^3\./);
- const nested=Object.entries(lock.packages)
-   .filter(([name])=>/(?:^|\/)node_modules\/minimatch$/.test(name));
+ assert.ok(lock.packages['node_modules/node-gyp'].engines.node.includes('22.22.2'));
+ const nested=Object.entries(lock.packages).filter(([name])=>
+   name.includes('node_modules/') && ['tar','glob','minimatch'].includes(name.split('/').at(-1)));
  for(const [name,meta] of nested){
    const [major,minor,patch]=meta.version.split('.').map(Number);
-   assert.ok([major,minor,patch].every(Number.isSafeInteger)
-     &&(major<7||major>11||(major===11&&(minor>0||patch>0))),
+   assert.ok([major,minor,patch].every(Number.isSafeInteger),name);
+   if(name.endsWith('/tar'))assert.ok(major>=8,'legacy tar dependency: '+name);
+   if(name.endsWith('/glob'))assert.ok(major>=14,'legacy glob dependency: '+name);
+   if(name.endsWith('/minimatch'))assert.ok(major<7||major>11||(major===11&&(minor>0||patch>0)),
      'minimatch must be outside the overridden range: '+name);
  }
 });
@@ -699,9 +712,23 @@ test('native DEB merger pins identical canonical Core and GUI candidate versions
 });
 
 
+test('v27 native binary toolsets use exact reviewed versions rather than mutable latest',()=>{
+ const yaml=fs.readFileSync(path.join(repo,'packaging/unified/electron-builder.yml'),'utf8');
+ const toolsetBlock=yaml.match(/^toolsets:\s*\n((?:  [^\n]+\n)+)/m)?.[1];
+ assert.ok(toolsetBlock,'missing explicit v27 toolset source');
+ const lines=toolsetBlock.trimEnd().split('\n');
+ assert.deepEqual(lines,[
+   '  nsis: "2.0.4"',
+   '  sevenZip: "1.1.0"',
+   '  fpm: "2.3.1"',
+   '  archive: "1.0.0"'
+ ],'native installer and DEB toolsets must stay pinned');
+});
+
 test('packaged Electron add-on catalog uses physical resources and preserves exact receipt checks',()=>{
  const yaml=fs.readFileSync(path.join(repo,'packaging/unified/electron-builder.yml'),'utf8');
- const parts=yaml.split(/^extraResources:\s*$/m);
+ assert.match(yaml,/^fileOptions:/m,'v27 resource inventory must remain in fileOptions');
+ const parts=yaml.split(/^  extraResources:/m);
  assert.equal(parts.length,2,'one actual native resource inventory');
  assert.doesNotMatch(parts[0],/^\s+- from: \.stage\/catalog\s*$/m,'catalog must not use virtual ASAR file descriptors');
  assert.match(parts[1],/^\s+- from: \.stage\/catalog\s*$/m);
