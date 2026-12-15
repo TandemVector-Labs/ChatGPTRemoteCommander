@@ -34,6 +34,9 @@ concurrency:
   cancel-in-progress: true
 jobs:
   package:
+    # Both trusted dispatch and PR-source packaging may run untrusted build inputs;
+    # preserve cache restores but forbid writes to shared/default-branch caches.
+    cache-mode: read
     name: ${{ matrix.os }} — source-pinned installer
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
